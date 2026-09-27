@@ -2,7 +2,8 @@
 
 ## Evaluation rules
 
-- Rebuild development features and pass the strict temporal audit before modeling.
+- Resolve the LM source-alignment and ambiguous-key findings in the [M1 preflight](audits/2026-09-27-development-preflight.md) before modeling.
+- Follow the [development protocol](development_protocol.md), recheck chronology and fingerprints, and rebuild only for a demonstrated input defect under a scoped repair.
 - Use actual filing-date folds for every feature-family comparison.
 - Fit transformations only on information available before each test filing period.
 - Track Recall@5%, Precision@5%, PR-AUC, Brier skill, and ECE.

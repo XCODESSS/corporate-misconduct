@@ -42,4 +42,4 @@ Evidence:
 
 ## Next permitted step
 
-Rebuild development features and pass the temporal audit. A new development-only Optuna/candidate-review run requires separate approval. SHAP requires approval after selection. The historical 2019-2022 period will not be evaluated again.
+The development chronology audit passes, but M1 remains blocked on LM source alignment: 39,248 matched rows have different source and target filing dates, and required lookup keys have duplicate source rows. See the [development protocol](development_protocol.md) and [preflight evidence](audits/2026-09-27-development-preflight.md). Prepare a scoped join/provenance repair plan; rebuild only after the repair is justified and approved. A new development-only experiment needs separate approval, as does SHAP after selection. The historical 2019-2022 period remains permanently closed.
