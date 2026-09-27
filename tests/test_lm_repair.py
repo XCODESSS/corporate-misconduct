@@ -191,3 +191,102 @@ def test_metadata_schema_is_stable_across_null_and_matched_batches():
     ]
     assert tables[0].schema == tables[1].schema
     assert pa.concat_tables(tables).num_rows == 2
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        "N_Negative",
+        "negative_density",
+        "fraudulent",
+        "lm_accession",
+        "row_order",
+        "mda",
+        "lm_public_time_verified",
+        "extra_column",
+        "missing_column",
+    ],
+)
+def test_independent_check_rejects_tampering(tmp_path, field):
+    root = fixture_root(tmp_path)
+    before = repair.freeze_reference(root)
+    run = repair.inspect(root)
+    candidate = repair.build(root, run.name)
+    frame = pd.read_parquet(candidate)
+    if field == "row_order":
+        frame = frame.iloc[::-1].reset_index(drop=True)
+    elif field == "extra_column":
+        frame["unexpected"] = 1
+    elif field == "missing_column":
+        frame = frame.drop(columns=["mda"])
+    else:
+        value = {
+            "lm_accession": "000000000000000000",
+            "fraudulent": 0,
+            "mda": "modified",
+            "lm_public_time_verified": True,
+        }.get(field, 50.0)
+        frame.loc[0, field] = value
+    frame.to_parquet(candidate, index=False)
+    with pytest.raises(ValueError):
+        repair.check(root, run.name)
+    assert not (run / "complete.json").exists()
+    assert repair.freeze_reference(root) == before
+
+
+@pytest.mark.parametrize("run_id", ["../outside", "a/b", "A" * 64, "x"])
+def test_invalid_run_id_rejected_before_access(tmp_path, run_id):
+    with pytest.raises(ValueError, match="run ID"):
+        repair.build(tmp_path, run_id)
+    with pytest.raises(ValueError, match="run ID"):
+        repair.check(tmp_path, run_id)
+
+
+def test_full_cli_flow_never_trains(tmp_path, monkeypatch):
+    from scripts import repair_development_lm as cli
+    from sklearn.linear_model import LogisticRegression
+    from xgboost import XGBClassifier
+
+    root = fixture_root(tmp_path)
+    monkeypatch.setattr(cli, "ROOT", root)
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("model fitting is not allowed")
+
+    monkeypatch.setattr(LogisticRegression, "fit", forbidden)
+    monkeypatch.setattr(XGBClassifier, "fit", forbidden)
+    for args in [["build"], ["inspect", "--run-id", "x"]]:
+        with pytest.raises(SystemExit) as error:
+            cli.main(args)
+        assert error.value.code == 2
+    assert cli.main(["inspect"]) == 0
+    run = next((root / "reports/lm_filing_repair").iterdir())
+    assert cli.main(["build", "--run-id", run.name]) == 0
+    assert cli.main(["check", "--run-id", run.name]) == 0
+    complete = repair.read_json(run / "complete.json")
+    assert all(
+        sha256_file(run / name) == value for name, value in complete["hashes"].items()
+    )
+    comparison = repair.read_json(run / "comparison.json")
+    assert comparison["lm_changes"]["N_Negative"]["changed"] == 80
+    assert comparison["lm_changes"]["negative_density"]["changed"] == 80
+    assert comparison["temporal"]["candidate"]["evaluated_folds"] == 1
+    with pytest.raises(FileExistsError):
+        repair.check(root, run.name)
+
+
+def test_failed_build_retains_partial_without_completion(tmp_path, monkeypatch):
+    root = fixture_root(tmp_path)
+    run = repair.inspect(root)
+
+    def fail(*args):
+        raise RuntimeError("simulated writer failure")
+
+    monkeypatch.setattr(repair, "replace_lm_batch", fail)
+    with pytest.raises(RuntimeError, match="simulated"):
+        repair.build(root, run.name)
+    assert (run / "trainval_features.partial.parquet").exists()
+    assert not (run / "trainval_features.parquet").exists()
+    assert not (run / "complete.json").exists()
+    with pytest.raises(FileExistsError):
+        repair.build(root, run.name)

@@ -2,6 +2,7 @@
 
 import json
 import re
+from itertools import zip_longest
 from pathlib import Path
 
 import numpy as np
@@ -9,6 +10,8 @@ import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
 from configs.settings import MODEL_FEATURE_COLUMNS
+from scripts.audit_temporal_folds import audit
+from src.evaluation.development_audit import METADATA, summarize_development
 from src.features.filing_identity import accession_from_url
 from src.features.lm_exact_match import COUNTS, match_filings, read_candidates
 from src.utils.fingerprints import sha256_file, sha256_json
@@ -249,3 +252,171 @@ def build(root: Path, run_id: str) -> Path:
     verify_reference(root, run)
     partial.rename(candidate)
     return candidate
+
+
+def check(root: Path, run_id: str) -> dict:
+    run = run_path(root, run_id)
+    if (run / "complete.json").exists() or (run / "comparison.json").exists():
+        raise FileExistsError("comparison or completion already exists")
+    reference = verify_reference(root, run)
+    candidate = run / "trainval_features.parquet"
+    candidate_hash = sha256_file(candidate)
+    original = pq.ParquetFile(root / DEVELOPMENT)
+    repaired = pq.ParquetFile(candidate)
+    stored = load_ledger(run, original.metadata.num_rows)
+    ledger = fresh_matches(root)
+    if match_summary(ledger)["status"] != "ready_to_build":
+        raise ValueError("fresh source matching needs review")
+    if not pa.Table.from_pandas(stored, preserve_index=False).equals(
+        pa.Table.from_pandas(ledger, preserve_index=False)
+    ):
+        raise ValueError("saved ledger differs from fresh source matching")
+    metadata = metadata_schema(ledger)
+    expected_names = original.schema_arrow.names + metadata.names
+    if repaired.schema_arrow.names != expected_names:
+        raise ValueError("candidate schema has missing or unexpected columns")
+    if original.metadata.num_rows != repaired.metadata.num_rows:
+        raise ValueError("candidate row count changed")
+    lm_columns = list(COUNTS) + list(DENSITIES)
+    unchanged = [c for c in original.schema_arrow.names if c not in lm_columns]
+    changes = {
+        c: dict(
+            changed=0,
+            missing_to_value=0,
+            value_to_missing=0,
+            missing_before=0,
+            missing_after=0,
+            infinite_before=0,
+            infinite_after=0,
+        )
+        for c in lm_columns
+    }
+    zero_before = zero_after = start = 0
+    batches = zip_longest(
+        original.iter_batches(batch_size=512), repaired.iter_batches(batch_size=512)
+    )
+    for old_batch, new_batch in batches:
+        if old_batch is None or new_batch is None or len(old_batch) != len(new_batch):
+            raise ValueError("candidate batch order/length changed")
+        old, new = (
+            pa.Table.from_batches([old_batch]),
+            pa.Table.from_batches([new_batch]),
+        )
+        if not old.select(unchanged).equals(new.select(unchanged)):
+            raise ValueError("candidate changed a protected column or row order")
+        part = ledger.iloc[start : start + len(old)].reset_index(drop=True)
+        for field in metadata:
+            expected = pa.array(part[field.name], type=field.type, from_pandas=True)
+            actual = new[field.name].combine_chunks()
+            if not actual.equals(expected):
+                raise ValueError(f"candidate source metadata mismatch: {field.name}")
+        words = part["N_Words"].to_numpy(dtype=float)
+        for name in lm_columns:
+            expected = (
+                part[name].to_numpy(dtype=float)
+                if name in COUNTS
+                else part[DENSITIES[name]].to_numpy(dtype=float)
+                / np.where(words > 0, words, np.nan)
+            )
+            current = new[name].to_numpy().astype(float)
+            previous = old[name].to_numpy().astype(float)
+            if not np.array_equal(expected, current, equal_nan=True):
+                raise ValueError(f"candidate LM value mismatch: {name}")
+            old_missing, new_missing = np.isnan(previous), np.isnan(current)
+            increments = {
+                "changed": int(
+                    (~((previous == current) | (old_missing & new_missing))).sum()
+                ),
+                "missing_to_value": int((old_missing & ~new_missing).sum()),
+                "value_to_missing": int((~old_missing & new_missing).sum()),
+                "missing_before": int(old_missing.sum()),
+                "missing_after": int(new_missing.sum()),
+                "infinite_before": int(np.isinf(previous).sum()),
+                "infinite_after": int(np.isinf(current).sum()),
+            }
+            for key, value in increments.items():
+                changes[name][key] += value
+        zero_before += int((old["N_Words"].to_numpy() == 0).sum())
+        zero_after += int((words == 0).sum())
+        start += len(old)
+    columns = list(dict.fromkeys(METADATA + list(MODEL_FEATURE_COLUMNS)))
+    quality = {}
+    temporal = {}
+    for label, path in [("reference", root / DEVELOPMENT), ("candidate", candidate)]:
+        quality[label] = summarize_development(
+            pd.read_parquet(path, columns=columns), list(MODEL_FEATURE_COLUMNS)
+        )
+        temporal[label] = audit(path)
+        if (
+            temporal[label]["status"] != "pass"
+            or temporal[label]["evaluated_folds"] <= 0
+        ):
+            raise ValueError("temporal audit failed or no eligible folds")
+    if temporal["reference"] != temporal["candidate"]:
+        raise ValueError("temporal audit changed")
+    if (
+        quality["reference"]["ordered_id_sha256"]
+        != quality["candidate"]["ordered_id_sha256"]
+    ):
+        raise ValueError("stable ID order changed")
+    if quality["candidate"]["duplicate_id_rows"] or any(
+        quality["candidate"]["infinite"].values()
+    ):
+        raise ValueError("duplicate filing IDs or infinite features")
+    if any(quality["candidate"]["missing"].values()):
+        raise ValueError("candidate has missing model features")
+    old_report = read_json(root / M1_REPORT)
+    comparison = {
+        "run_id": run_id,
+        "rows": start,
+        "reference_sha256": reference["protected_hashes"][DEVELOPMENT],
+        "candidate_sha256": candidate_hash,
+        "fresh_source_sha256": reference["protected_hashes"][LM_SOURCE],
+        "original_m1_digest": old_report["digest"],
+        "unchanged_columns": unchanged,
+        "protected_value_changes": 0,
+        "old_company_year_coverage": old_report["lm_source"],
+        "exact_filing_coverage": match_summary(ledger),
+        "coverage_note": (
+            "Different join rules; old key coverage is not exact filing coverage."
+        ),
+        "lm_changes": changes,
+        "zero_denominator_before": zero_before,
+        "zero_denominator_after": zero_after,
+        "date_form_cpr_mismatch_rows": int(
+            ledger["lm_status"]
+            .isin(["filing_date_mismatch", "form_mismatch", "period_mismatch"])
+            .sum()
+        ),
+        "source_after_target_rows": int(
+            ledger["lm_status"].eq("source_after_target").sum()
+        ),
+        "quality": quality,
+        "temporal": temporal,
+        "public_time_verified": False,
+        "historical_feature_vintage_verified": False,
+        "training_authorized": False,
+        "canonical_promoted": False,
+    }
+    verify_reference(root, run)
+    if sha256_file(candidate) != candidate_hash:
+        raise RuntimeError("candidate changed during independent check")
+    write_json(run / "comparison.json", comparison)
+    files = [
+        "reference.json",
+        "matches.parquet",
+        "inspection.json",
+        "trainval_features.parquet",
+        "comparison.json",
+    ]
+    write_json(
+        run / "complete.json",
+        {
+            "run_id": run_id,
+            "status": "checked_retrospective_candidate",
+            "hashes": {name: sha256_file(run / name) for name in files},
+            "canonical_promoted": False,
+            "training_authorized": False,
+        },
+    )
+    return comparison
