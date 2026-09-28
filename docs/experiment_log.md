@@ -1,5 +1,16 @@
 ﻿# Experiment Log
 
+## 2026-09-28 — Exact LM development repair; no model run
+
+Run: `27571c3763cfdf4f04466ab37a81aa19da9f7b14c358e8b6130100fc0943b79f`. Implementation: `793c3dc` with the three preceding parser/matcher/writer commits. [Full repair results](audits/2026-09-27-lm-filing-repair.md).
+
+41,748/41,748 exact CIK/accession matches; zero date/form/CPR conflicts or unresolved targets. The separate candidate preserves all non-LM values and row order, removes 600 missing values per LM density, and passes the same 21 eligible chronological folds. Candidate SHA-256: `4ab8e12130e09dc8d0b6cb89c41e3ab62fd7879767caf63e55e9842f089b113d`. Original inputs, protocol and machine reports retain their hashes.
+
+Disposition: source alignment repaired for retrospective use; candidate ready for explicit review/promotion. Daily filing-date consistency does not establish intraday public availability, historical dictionary/feature vintage or as-of label availability. Those limits remain unresolved. No promotion, training, tuning, SHAP, historical dataset read or model evaluation ran.
+
+Validation: 103 tests, Ruff lint/format, pip check, saved demo evidence, reference/candidate integrity checks and Git whitespace checks passed. Completion manifest written last and verified. Next gate is candidate promotion and a separately approved M2 baseline run.
+
+
 
 ## 2026-09-27 — M1 audit only; no model run
 
