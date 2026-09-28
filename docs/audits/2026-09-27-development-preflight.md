@@ -1,73 +1,154 @@
-# Development preflight — 2026-09-27
+# Development data checks — 27 September 2026
 
-## Disposition
+The M1 code is finished, and all 47 tests pass. The data checks found a problem that needs to be resolved before training: **39,248 matched LM source records have a different filing date from the target filing.** The lookup also has multiple source records for the same company/year key.
 
-**M1 blocked; source-alignment repair/design required.** The diagnostic implementation is complete. This is not a model experiment or an approval to train. Filing chronology passes, but source-to-filing feature alignment is unresolved.
+The chronological split passes its checks. The remaining problem is how LM features are matched to filings. M1 is therefore not ready for the next training step.
 
-## Evidence identity
+No models were trained. No tuning, SHAP analysis, feature rebuild, or historical-test data access took place.
 
-- Audit code commit: `b78fe13` (following protocol commit `6b7be98`).
-- Machine report: `reports/development_protocol/927ee9851b126463e79aee6a486ff6d5776a350f7b16891cd0358bbd3ce03e11.json` (ignored local output).
-- Content digest: `927ee9851b126463e79aee6a486ff6d5776a350f7b16891cd0358bbd3ce03e11`.
-- The report records individual development input, LM source, ordered features, protocol and code hashes, and rejects inputs changing during the audit. No raw filing text or company predictions are included.
+## What was built
 
-## Observed results
+The changes add a written research protocol and read-only checks for development data, fold boundaries, missing features, filing IDs, and LM source matching. The checks save a JSON report with SHA-256 hashes of the inputs, feature order, protocol, and relevant code. If an input changes while the check is running, the report is rejected.
+
+The research question is limited to ranking filings linked to eventually recorded misconduct cases. The current data does not establish when each label became available, so these results cannot support a claim that the model could have predicted misconduct using only labels known at the time.
+
+## What the data checks found
+
+Here, a positive means a filing with a recorded misconduct label. It does not mean that this check independently verified misconduct.
 
 | Check | Result |
 | --- | --- |
-| Development records / positives | 41,748 / 1,110 |
-| Temporal audit | 21 eligible folds; zero year mismatch or overlap |
-| Duplicate stable filing IDs | 0 rows |
-| Repeated-issuer rows | 41,482; dependence must be retained in uncertainty analysis |
-| Amendment / missing-text indicator rows | 0 / 0; this does not verify text extraction completeness |
-| LM key coverage | 41,150 matched; 598 unmatched |
-| Selected LM source date agrees with target | 1,902 rows |
-| Selected LM source date differs from target | 39,248 rows; unresolved filing alignment |
-| Selected LM source later than target | 0 rows under the current first-key lookup; this is not exact filing provenance |
-| Additional source rows sharing required LM keys | 135,083; not 135,083 distinct keys or development rows |
-| Invalid source filing dates | 0 |
-| Missing values per LM density feature | 600 (598 missing N_Words plus 2 zero N_Words, verified by projected development columns) |
-| Missing text-surface features / infinite feature values | 0 / 0 |
-| Calibration partitions in the 21 eligible folds | All have nonempty, two-class fit/calibration partitions |
+| Development rows | 41,748 |
+| Rows with a positive label | 1,110 |
+| Eligible chronological validation folds | 21 |
+| Stored filing-year mismatches | 0 |
+| Training/validation date overlaps | 0 |
+| Rows with duplicate stable filing IDs | 0 |
+| Rows whose company appears more than once | 41,482 |
+| Amendment rows | 0 |
+| Rows marked as missing text | 0 |
+| Rows matched to an LM company/year key | 41,150 |
+| Rows without an LM key match | 598 |
+| Matched LM source date equals the target filing date | 1,902 |
+| Matched LM source date differs from the target filing date | 39,248 |
+| Selected LM source date is later than the target filing date | 0 |
+| Additional LM source rows sharing the required lookup keys | 135,083 |
+| Invalid LM source filing dates | 0 |
+| Missing values in each LM density feature | 600 |
+| Missing text-surface feature values | 0 |
+| Infinite feature values | 0 |
+| Fit/calibration partitions in the 21 eligible folds | All are nonempty and contain both classes |
 
-The new audit records `source_filing_alignment_requires_review` and `ambiguous_lm_source_keys`. A matching company/year does not identify a particular filing, and date equality alone is not proof of identity. Disagreements establish a material unresolved source-alignment issue; they do not by themselves prove future-data leakage or misconduct.
+The 135,083 count refers to additional source rows, not distinct lookup keys or development rows. The 600 missing values in each LM density feature come from 598 missing `N_Words` values and two zero word counts. This was checked using only the relevant development columns.
 
-Excluded validation years are preserved: 1994 (172 rows, 1 positive, no earlier training rows), 1995 (205/5), 1996 (491/14), and 1997 (783/26). The latter three fail the minimum-30-positive rule. The 1995 calibration inventory is empty-partition; it is already excluded. Exclusion can bias reported coverage toward years with more recorded positives.
+The repeated-company rows matter when estimating uncertainty: filings from the same company should not be treated as independent observations. The absence of missing-text flags does not prove that every MD&A section was extracted correctly.
 
-## Manual provenance review
+## Why the LM matching needs work
 
-- Labels: ingest_labels.py drops dateTime; merge_labels.py uses reporting/fiscal-period overlap. Retrospective scope only, per [label lineage](2026-09-27-development-label-lineage.md).
-- Text features: text_surface_features.py calculates per-record lexical/size/readability measures with fixed rules; no corpus fit. The audit checks metadata and missingness, not the correctness of every underlying MD&A extraction.
-- LM features: lm_features.py selects the first source row for company/source-filing-year, then attaches using company/reporting-year. Source row order and ambiguous keys affect which filing is selected. Exact source identity must be established before modeling readiness.
-- Missingness: current model adapters fill missing features with fixed zero. This is not a learned global transformation; the source-coverage and zero-word-count limitation must be disclosed. No imputation change was made.
-- Scaling: logistic_regression.py keeps StandardScaler in its estimator Pipeline; fits belong inside each training partition. The M2 protocol requires the same partition discipline for chronological calibration.
-- Calibration: calibration.py splits on whole training years, trains its mapper on the later training partition and refits the base estimator on outer training data. Empty splits raise; single-class partitions use an uncalibrated fallback. None of these fit methods was executed.
-- Identity: no duplicate composite IDs or amendments were observed. Composite CIK/date/type identifiers are not independent SEC accession verification.
+The current lookup takes the first LM source row for each company and source filing year. It then attaches that row to a development record using the company's reporting year.
 
-## Next action
+That key does not identify a specific filing. When several source records share it, their order determines which record gets selected. The large number of source/target date differences means we need to check whether the features belong to the intended filings.
 
-Plan an exact filing-level LM join with source identifiers, deterministic handling of multiple/amended filings, explicit availability constraints, and a development-only migration/audit. Preserve existing evidence and inspect source identity semantics before rebuilding. Do not initiate training, reopen 2019-2022, or change the join within this M1 implementation.
+None of the selected source dates is later than its target date. That is useful, but it does not prove that the correct source filing was selected. Even matching dates are not enough to verify filing identity. These findings also do not, by themselves, prove future-data leakage or misconduct.
 
-## Validation and reproducibility
+The JSON report records two issues:
 
-All required checks completed on 2026-09-27. Clean environment: `<temporary environment>`. Python 3.12.6; pandas 2.3.3, NumPy 2.4.6, PyArrow 20.0.0, scikit-learn 1.9.0, pytest 9.0.2, Ruff 0.11.0. Full pinned requirements-dev.txt installation succeeded, and `pip check` reported no broken requirements.
+- `source_filing_alignment_requires_review`
+- `ambiguous_lm_source_keys`
 
-The initial `py` launcher was unavailable; the verified Python 3.12 executable created the environment instead. An old default pytest temporary directory was inaccessible; unique new temporary directories were used, without deleting the old directory. Both issues were resolved.
+The audit reports these issues without changing the join or rebuilding features.
 
-| Command/check | Observed result |
+## Years excluded from validation
+
+| Year | Rows | Positive labels | Reason excluded |
+| --- | --- | --- | --- |
+| 1994 | 172 | 1 | No earlier training rows |
+| 1995 | 205 | 5 | Fewer than 30 positives |
+| 1996 | 491 | 14 | Fewer than 30 positives |
+| 1997 | 783 | 26 | Fewer than 30 positives |
+
+The 1995 calibration split also has an empty partition, but that year is already excluded. All 21 eligible folds have nonempty fit/calibration partitions with both classes. These are checks of the partitions; no calibration model was fitted.
+
+The minimum-30-positive rule means the reported validation results would cover years with more recorded cases. That limitation needs to remain visible in later model reports.
+
+## What was checked in the code
+
+**Labels.** `ingest_labels.py` drops `dateTime`. `merge_labels.py` assigns labels from overlaps between reporting/fiscal periods and recorded misconduct periods. Neither establishes when a label became available for training. The [label notes](2026-09-27-development-label-lineage.md) explain why the current study is retrospective.
+
+**Text features.** `text_surface_features.py` calculates length, lexical, and readability measures separately for each record using fixed rules. It does not fit on the whole corpus. This review did not verify every underlying MD&A extraction.
+
+**LM features.** `lm_features.py` uses the first company/source-filing-year match and attaches it through company/reporting-year. The source filing needs to be identified more precisely before training.
+
+**Missing values.** The model input code replaces missing feature values with a fixed zero. This is not an imputation rule learned from the full dataset. However, the missing source matches and zero word counts still need to be reported. No imputation behavior was changed.
+
+**Scaling.** `logistic_regression.py` keeps `StandardScaler` inside the estimator `Pipeline`. It must be fitted only within the relevant training partition, including during calibration in M2.
+
+**Calibration.** `calibration.py` splits training data by whole years. It fits the probability mapping on the later training partition, then refits the base estimator on all outer-training data. An empty partition raises an error; a single-class partition falls back to an uncalibrated estimator. None of these fit methods ran during this work.
+
+**Filing IDs.** No duplicate composite IDs or amendments were found. The IDs combine CIK, dates, and filing type; they have not been independently checked against SEC accession numbers.
+
+## Tests and reproducibility
+
+All checks below completed on 27 September 2026.
+
+| Check | Result |
 | --- | --- |
-| `python -m pytest tests -q -p no:cacheprovider --basetemp <unique temporary directory>` | 47 passed in 20.39 seconds in clean environment; one expected invalid-date-fixture parsing warning |
-| `python -m ruff check --no-cache src tests configs scripts/audit_development_protocol.py` | Pass |
-| `python -m ruff format --check --no-cache src tests configs scripts/audit_development_protocol.py` | 61 files already formatted |
-| `python demo/generate_xgboost_demo.py --check` | Versioned historical evidence validated |
-| `python scripts/audit_temporal_folds.py --input data/processed/features/trainval_features.parquet` | Pass; 41,748 rows, 21 folds, zero mismatches/overlap |
-| `python scripts/audit_development_protocol.py` | Fingerprinted report generated with source-alignment and ambiguous-key blockers; CLI maps findings to exit 2 |
-| Clean-environment `build_report(ROOT)` digest comparison | Exact match to saved `927ee985...ce03e11` report; existing output not overwritten |
-| Changed-input/digest/immutable-output tests | Pass as part of the regression suite |
-| Documentation local-link checks and `git diff --check` | Pass |
+| Full test suite in the clean environment | 47 passed in 20.39 seconds |
+| Full test suite in the existing environment | 47 passed in 34.14 seconds |
+| Ruff lint | Passed |
+| Ruff formatting | 61 files already formatted |
+| Static demo check | Saved historical evidence validated |
+| Chronological data audit | Passed: 41,748 rows, 21 folds, zero year mismatches or overlap |
+| New development audit | Saved the report with the two LM matching issues; the CLI returns exit code 2 for these findings |
+| Audit repeated in the clean environment | Exact match to the saved report's SHA-256 digest; existing output was not overwritten |
+| Changed-input, digest, and overwrite-protection tests | Passed as part of the test suite |
+| Local documentation links and `git diff --check` | Passed |
+| Dependency check | `pip check` found no broken requirements |
 
-In the command table, `python` denotes the clean environment interpreter for its regression/lint/demo checks. The initial live audits ran with the existing Python 3.12 environment; the full development evidence was then independently reproduced with the pinned clean environment. The existing-environment suite also passed all 47 tests (34.14 seconds). No estimator fitting occurred in either suite.
+The clean test run produced one parsing warning from the deliberately invalid-date test. No estimator fitting occurred in either test run.
 
-Full clean-environment package versions are retained locally in `reports/development_protocol/environment-freeze.txt`; SHA-256: `d55600c496a5fcf3957af3c4ade9a7ec96ca8c5ceeba3a538cea279822d79556`. Temporary environment retained for reuse; no global packages were changed.
+The initial data audits used the existing Python environment. The full development report was then reproduced in a fresh environment with the pinned dependencies. The same report digest was produced in both environments.
 
-The implementation uses the plan's code interfaces and approved scope. Execution used a direct inline workflow because the optional named execution skills were unavailable. The label research stopped at the supported retrospective scope decision; it did not claim to reconstruct publication dates. No source-join repair was attempted.
+Commands used for the checks:
+
+```powershell
+python -m pytest tests -q -p no:cacheprovider --basetemp <unique temporary directory>
+python -m ruff check --no-cache src tests configs scripts/audit_development_protocol.py
+python -m ruff format --check --no-cache src tests configs scripts/audit_development_protocol.py
+python demo/generate_xgboost_demo.py --check
+python scripts/audit_temporal_folds.py --input data/processed/features/trainval_features.parquet
+python scripts/audit_development_protocol.py
+```
+
+For the clean test, lint, and demo runs, `python` was the fresh environment's interpreter. The clean report comparison called `build_report(ROOT)` directly so it could compare the digest without overwriting the saved JSON.
+
+The `py` launcher was unavailable, so the verified Python 3.12 executable was used to create the environment. The old default pytest temporary directory was inaccessible; new, uniquely named temporary directories resolved that issue without deleting the old one.
+
+## Saved files and versions
+
+- Audit code commit: `b78fe13`.
+- Research protocol commit: `6b7be98`.
+- JSON report: `reports/development_protocol/927ee9851b126463e79aee6a486ff6d5776a350f7b16891cd0358bbd3ce03e11.json`.
+- Report SHA-256: `927ee9851b126463e79aee6a486ff6d5776a350f7b16891cd0358bbd3ce03e11`.
+- Full package list: `reports/development_protocol/environment-freeze.txt`.
+- Package-list SHA-256: `d55600c496a5fcf3957af3c4ade9a7ec96ca8c5ceeba3a538cea279822d79556`.
+
+The JSON and package list are local files excluded from Git. The report contains hashes for the development input, LM source, ordered feature list, protocol, and relevant code. It does not contain raw filing text or company predictions.
+
+The clean environment is at:
+
+```text
+<temporary environment>
+```
+
+It uses Python 3.12.6, pandas 2.3.3, NumPy 2.4.6, PyArrow 20.0.0, scikit-learn 1.9.0, pytest 9.0.2, and Ruff 0.11.0. Installation from `requirements-dev.txt` succeeded. The temporary environment was kept for reuse; global packages were not changed.
+
+The work followed the saved plan directly because its optional execution skills were unavailable. Label research stopped once the available evidence supported the limited retrospective research question. It did not reconstruct label publication dates.
+
+## What needs to happen next
+
+Write a focused repair plan for matching each development filing to the correct LM source record. It should define the source identifiers, how multiple records and amendments are handled, and how to check that the source was available by the target filing date.
+
+Confirm what those identifiers mean before rebuilding development features. Keep the current data and reports as a reference, then rerun these checks after the repair.
+
+No source-join repair was made in M1. Training remains a separate step, and the historical 2019-2022 test period stays closed.

@@ -38,7 +38,7 @@ compliance, or investment decisions. Labels arrive with substantial observed
 delay (median 1,237 days), so the frozen period has material label-maturity
 uncertainty as well as failed calibration.
 
-Development chronology passes, but the M1 audit found ambiguous LM source keys and 39,248 source/target filing-date disagreements. The next step is a scoped source-alignment repair plan, not training or an automatic rebuild. See the [development protocol](docs/development_protocol.md) and [preflight evidence](docs/audits/2026-09-27-development-preflight.md). Modeling requires separate approval; the historical final period remains permanently closed.
+The LM repair now matches all 41,748 development filings exactly and is promoted for M2 through a verified input manifest. The dummy/logistic baseline workflow is implemented, with 126 passing tests and a successful no-fit preflight. Models have not been run. Follow the [M2 run guide](docs/m2_baselines.md): preflight, the 1998 skeleton, then all 21 frozen folds. The original reference data remains unchanged; historical 2019-2022 evaluation stays permanently closed. [Preparation evidence](docs/audits/2026-09-28-m2-preparation.md) separates implementation checks from pending model results.
 
 ## Structure
 

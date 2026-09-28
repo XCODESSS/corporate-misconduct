@@ -1,5 +1,13 @@
 ﻿# Experiment Log
 
+## 2026-09-28 — Candidate promoted; M2 prepared for user execution
+
+Promotion: `07e7be2`. M2 implementation: `ec69ee2`. [Run guide](m2_baselines.md); [preparation evidence](audits/2026-09-28-m2-preparation.md).
+
+Registered the repaired candidate without replacing canonical reference data. No-fit preflight passed on 41,748 rows, 23 features, skeleton year 1998 and 21 eligible folds through 2018. Scope digest: `db28958f9b2feeac41029fc52456c23a5a13cd5037dd055b09f0b52add33a219`. All 126 tests pass; M2 tests substitute fixed scores/recording fakes and prohibit real fitting. Lint/format, dependency and whitespace checks pass.
+
+No models were fitted. The user will execute skeleton/full with explicit time budgets; convergence, runtime and model metrics remain unmeasured. No M2 output directory or completion artifact was created on the real dataset. M3 and historical evaluation remain outside scope.
+
 ## 2026-09-28 — Exact LM development repair; no model run
 
 Run: `27571c3763cfdf4f04466ab37a81aa19da9f7b14c358e8b6130100fc0943b79f`. Implementation: `793c3dc` with the three preceding parser/matcher/writer commits. [Full repair results](audits/2026-09-27-lm-filing-repair.md).

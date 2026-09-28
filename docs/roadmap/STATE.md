@@ -4,7 +4,7 @@ Updated: 2026-09-28
 
 ## Current
 
-**M1 exact LM source-identity repair completed for a separate retrospective candidate.** All five repair-plan tasks ran in order. The candidate passed independent source, value-preservation, chronology, quality and fingerprint checks. See [repair results](../audits/2026-09-27-lm-filing-repair.md).
+**M1 repair is promoted for M2; M2 implementation is ready for the user to run.** Promotion commit `07e7be2` registers the checked candidate in `configs/development_input.json`; implementation commit `ec69ee2` adds no-fit preflight and explicitly gated skeleton/full execution. See the [run guide](../m2_baselines.md) and [preparation checks](../audits/2026-09-28-m2-preparation.md). No models were fitted and no M2 predictive results exist yet.
 
 Actual repository: `<path to this repository>`; the task workspace spelling `corperate` is a separate directory. Protocol/audit commits: `6b7be98`, `699dcaa`, `fa2cc38`, `b78fe13`. Repair commits: `e3a46fc`, `aa74d7a`, `0c55bb8`, `793c3dc`.
 
@@ -20,15 +20,23 @@ Actual repository: `<path to this repository>`; the task workspace spelling `cor
 
 ## Boundaries and limits
 
-Canonical development data and existing M1 reports remain unchanged. No candidate promotion, model fit, optimization, GPU job, SHAP, historical evaluation dataset read or new model result occurred. Existing historical artifacts remain nonconfirmatory.
+Canonical reference data and existing M1 machine reports remain unchanged. The candidate is now promoted through a new input pointer for M2. No model fit, optimization, GPU job, SHAP, historical evaluation dataset read or new model result occurred. Existing historical artifacts remain nonconfirmatory.
 
 Source availability is verified only at recorded filing-date resolution. Exact public time, historical processed-feature vintage and as-of label availability remain unverified. This supports retrospective recorded-case ranking, not historical deployment or independent future validation.
 
+## M2 preparation evidence
+
+- No-fit real-data preflight passed with 41,748 rows and 23 ordered features.
+- First eligible skeleton year: 1998. Full frozen schedule: 21 years, 1998-2018.
+- Scope digest: `db28958f9b2feeac41029fc52456c23a5a13cd5037dd055b09f0b52add33a219`.
+- 126 tests pass; real fitting is blocked in M2 tests and replaced with fixed-score/recording fakes. Ruff lint/format (73 files), pip check and whitespace checks pass.
+- Model output directory `reports/m2_baselines/` has not been created by this preparation. Synthetic test outputs live only in temporary fixtures.
+
 ## Next action
 
-Review and explicitly promote the completed candidate above, then separately approve and scope M2's dummy/logistic baseline skeleton before expansion to all frozen folds. No further repair implementation is pending. Modeling remains gated on candidate promotion and M2 approval; this state file grants neither.
+The user runs preflight, then the 1998 skeleton with `--execute` and a chosen time budget. Review its completed output before invoking full mode with that skeleton ID. Exact PowerShell commands are in [M2 run guide](../m2_baselines.md). The agent is explicitly not authorized to run models.
 
-The [repair plan](../superpowers/plans/2026-09-27-exact-lm-filing-match-repair.md) is executed. This status supersedes the planning-time "not rebuilt" statements in the roadmap/specification. Pre-existing resume, interview preparation, decision history and skills-lock files remain untouched.
+M2 completion, convergence, measured runtime and predictive performance await those user runs. M3 remains outside this implementation. The old legacy baseline entry points still use canonical reference data; use the new M2 CLI.
 
 ## Previous canonical-reference evidence (2026-09-27)
 

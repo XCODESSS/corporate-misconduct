@@ -55,3 +55,24 @@ Decision: study retrospective ranking of eventually recorded cases. The ingestio
 Rationale: strict filing-date folds do not reconstruct historical training-label availability. This scope permits an honestly limited study without inventing publication timestamps.
 
 Trade-off: no claim of deployable prospective early warning. Revisit when authoritative timestamp semantics and source-to-development-row linkage support a separately designed as-of policy. No modeling authorization follows from this decision.
+
+## D-006 — Exact filing key and separate repaired candidate
+
+Date: 2026-09-27. Status: accepted for the requested repair plan; implementation not started.
+
+Use target CIK plus accession, validate date/form/CPR, and never fall back to company/year or source row order. Keep amendments separate. Write a versioned candidate and compare it with the unchanged reference before any promotion.
+
+Why: all 41,748 current targets resolve uniquely under this key, while accession-only matches include additional source CIKs. The [specification](../lm_filing_match_spec.md) records the observed evidence and primary-source meanings.
+
+Trade-off: incomplete or conflicting identities stay unresolved instead of inflating coverage. Filing-date checks support only the stated daily retrospective analysis; public-release time and historical dictionary vintage remain unverified. Revisit if source definitions change or the research requires historically available feature vintages.
+
+
+## D-007 — Promote by pointer and leave M2 execution to the user
+
+Date: 2026-09-28. Status: explicitly authorized and implemented; supersedes D-006's planning-only implementation status.
+
+Decision: register the verified LM repair candidate in `configs/development_input.json` instead of overwriting canonical reference data. Prepare a new M2 preflight/skeleton/full CLI with fixed dummy/logistic policy and immutable outputs. The user explicitly requested implementation and commits but reserved all model execution for themselves.
+
+Rationale: preserve repair/reference reproducibility and separate preparation evidence from model results. Existing M1-hashed modules and legacy model entry points remain unchanged. The M2 guide identifies the new active workflow and the original data boundary.
+
+Trade-off: new runs must verify the local candidate and complete the skeleton before full mode. No candidate performance, convergence or runtime claim is available until the user runs it. Intraday feature availability, historical dictionary vintage and label timing remain unresolved. M3 needs a separate bounded scope after M2 results.
