@@ -1,0 +1,4 @@
+# Preserve committed document and visual artifacts byte-for-byte.
+*.pdf binary
+*.docx binary
+*.png binary
