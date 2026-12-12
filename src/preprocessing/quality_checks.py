@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections import Counter, defaultdict
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -29,6 +30,7 @@ from typing import Any
 import configs.settings as settings
 import pyarrow as pa
 import pyarrow.parquet as pq
+from configs.dataset_v2 import DEVELOPMENT_END_YEAR
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -67,10 +69,11 @@ class QualityChecker:
         self.rows_read = 0
         self.rows_written = 0
 
-        self.short_mda_removed = 0
-        self.amended_removed = 0
-        self.pre1993_removed = 0
-        self.reference_only_removed = 0
+        self.removed_by_reason: Counter[str] = Counter()
+        self.rows_with_multiple_reasons = 0
+        self.development_label_counts: defaultdict[str, dict[str, int]] = defaultdict(
+            lambda: {"rows": 0, "positives": 0}
+        )
 
     # ============================================================
     # Utility Functions
@@ -152,40 +155,56 @@ class QualityChecker:
     # Filtering Rules
     # ============================================================
 
-    def should_keep(
+    def drop_reasons(
         self,
         record: dict[str, Any],
-    ) -> bool:
-        keep = True
+    ) -> list[str]:
+        """
+        Every rule a record fails, in fixed priority order.
+        """
 
-        mda = record.get("mda", "")
+        reasons = []
 
-        word_count = self.word_count(mda)
-
-        if word_count < self.MIN_WORDS:
-            if self.is_reference_only_mda(mda):
-                self.reference_only_removed += 1
-
-            else:
-                self.short_mda_removed += 1
-
-            keep = False
-
-        filing_type = record.get("filing_type", "").strip().upper()
+        filing_type = (record.get("filing_type") or "").strip().upper()
 
         if filing_type in self.EXCLUDED_FILINGS:
-            self.amended_removed += 1
-
-            keep = False
+            reasons.append("amended_filing")
 
         year = self.parse_year(record.get("filing_date"))
 
         if year is None or year < 1993:
-            self.pre1993_removed += 1
+            reasons.append("pre1993")
 
-            keep = False
+        mda = record.get("mda") or ""
 
-        return keep
+        if self.word_count(mda) < self.MIN_WORDS:
+            reasons.append(
+                "reference_only_mda" if self.is_reference_only_mda(mda) else "short_mda"
+            )
+
+        return reasons
+
+    def should_keep(
+        self,
+        record: dict[str, Any],
+    ) -> bool:
+        reasons = self.drop_reasons(record)
+        group = reasons[0] if reasons else "kept"
+
+        if reasons:
+            self.removed_by_reason[group] += 1
+
+            if len(reasons) > 1:
+                self.rows_with_multiple_reasons += 1
+
+        year = self.parse_year(record.get("filing_date"))
+
+        if year is not None and year < DEVELOPMENT_END_YEAR:
+            counts = self.development_label_counts[group]
+            counts["rows"] += 1
+            counts["positives"] += int(record.get("fraudulent") or 0)
+
+        return not reasons
         # ============================================================
 
     # Batch Processing
@@ -396,10 +415,20 @@ class QualityChecker:
             "input_records": self.rows_read,
             "output_records": self.rows_written,
             "total_removed": total_removed,
-            "removed_short_mda": self.short_mda_removed,
-            "removed_amended_filings": self.amended_removed,
-            "removed_pre1993": self.pre1993_removed,
-            "removed_reference_only_mda": self.reference_only_removed,
+            "removed_by_primary_reason": dict(self.removed_by_reason),
+            "rows_with_multiple_reasons": self.rows_with_multiple_reasons,
+            "development_label_rates": {
+                group: {
+                    "rows": counts["rows"],
+                    "positives": counts["positives"],
+                    "positive_rate": (
+                        round(counts["positives"] / counts["rows"], 6)
+                        if counts["rows"]
+                        else None
+                    ),
+                }
+                for group, counts in sorted(self.development_label_counts.items())
+            },
             "minimum_word_count": self.MIN_WORDS,
             "excluded_filing_types": sorted(self.EXCLUDED_FILINGS),
         }
@@ -440,11 +469,8 @@ class QualityChecker:
         return {
             "rows_read": self.rows_read,
             "rows_written": self.rows_written,
-            "removed_short_mda": self.short_mda_removed,
-            "removed_amended": self.amended_removed,
-            "removed_pre1993": self.pre1993_removed,
             "total_removed": self.rows_read - self.rows_written,
-            "removed_reference_only": self.reference_only_removed,
+            **{f"removed_{k}": v for k, v in self.removed_by_reason.items()},
         }
 
     def log_summary(
