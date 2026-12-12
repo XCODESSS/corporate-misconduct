@@ -34,6 +34,8 @@ Source availability is verified only at recorded filing-date resolution. Exact p
 
 ## Next action
 
+**Development dataset v2 code ready for user build (2026-12-12).** Bugs 1a–1g, cleaning items and four new feature groups are implemented and tested; see [D-012](DECISIONS.md#d-012--development-dataset-v2-preprocessing-fixes-label-corrections-new-features). The user builds it with `python -m src.pipeline.run_v2_pipeline --through features` (resume with `--from <stage>`). Outputs: `data/processed/v2/development_features.parquet` and its manifest; stage reports in `data/interim/v2/validated/`. Frozen M1/M2 artifacts are untouched. Next: inspect `quality_check_report.json` → `development_label_rates` (dropped-filing bias check), then a separately planned, user-run baseline on v2.
+
 The user runs preflight, then the 1998 skeleton with `--execute` and a chosen time budget. Review its completed output before invoking full mode with that skeleton ID. Exact PowerShell commands are in [M2 run guide](../m2_baselines.md). The agent is explicitly not authorized to run models.
 
 M2 completion, convergence, measured runtime and predictive performance await those user runs. M3 remains outside this implementation. The old legacy baseline entry points still use canonical reference data; use the new M2 CLI.
