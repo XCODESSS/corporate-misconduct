@@ -32,3 +32,15 @@ def test_runtime_requirements_cover_specialized_imports() -> None:
 def test_placeholder_tests_have_real_test_functions() -> None:
     for name in ("test_ingestion.py", "test_preprocessing.py", "test_pipeline.py"):
         assert "def test_" in (ROOT / "tests" / name).read_text(encoding="utf-8")
+
+
+def test_feature_modules_are_not_docstring_placeholders() -> None:
+    for path in sorted((ROOT / "src" / "features").glob("*.py")):
+        if path.name == "__init__.py":
+            continue
+        lines = [
+            line
+            for line in path.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+        assert len(lines) > 1, f"placeholder module: {path.name}"
