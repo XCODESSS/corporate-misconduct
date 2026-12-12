@@ -35,7 +35,10 @@ def test_placeholder_tests_have_real_test_functions() -> None:
 
 
 def test_feature_modules_are_not_docstring_placeholders() -> None:
-    for path in sorted((ROOT / "src" / "features").glob("*.py")):
+    paths = sorted((ROOT / "src" / "features").glob("*.py")) + sorted(
+        (ROOT / "src" / "evaluation").glob("*.py")
+    )
+    for path in paths:
         if path.name == "__init__.py":
             continue
         lines = [
