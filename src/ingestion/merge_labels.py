@@ -34,6 +34,27 @@ from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
 
+REPORTING_DATE_FORMAT = "%d-%m-%Y"
+
+FISCAL_PERIOD = pd.DateOffset(years=1)
+
+
+def period_overlaps(
+    reporting_date: pd.Timestamp,
+    fraud_start: pd.Timestamp,
+    fraud_end: pd.Timestamp,
+) -> bool:
+    """
+    True when the fiscal year ending on reporting_date,
+    (reporting_date - 1 year, reporting_date], overlaps
+    the AAER window [fraud_start, fraud_end].
+    """
+
+    if pd.isna(reporting_date) or pd.isna(fraud_start) or pd.isna(fraud_end):
+        return False
+
+    return reporting_date - FISCAL_PERIOD < fraud_end and reporting_date >= fraud_start
+
 
 class LabelMerger:
     """
@@ -155,7 +176,7 @@ class LabelMerger:
 
         firm_years["reporting_date"] = pd.to_datetime(
             firm_years["reporting_date"],
-            dayfirst=True,
+            format=REPORTING_DATE_FORMAT,
             errors="coerce",
         )
 
@@ -202,55 +223,6 @@ class LabelMerger:
         )
 
         return fraud_lookup
-        # ============================================================
-
-    # Fiscal Year Utilities
-    # ============================================================
-
-    @staticmethod
-    def fiscal_year_end(
-        reporting_date: pd.Timestamp,
-        fye: Any,
-    ) -> pd.Timestamp:
-        """
-        Compute the fiscal year-end date for the
-        reporting period.
-
-        Examples
-        --------
-        fye = 1231
-        reporting_date = 2018-03-15
-
-        -> 2018-12-31
-
-        fye = 0630
-        reporting_date = 2018-11-10
-
-        -> 2019-06-30
-        """
-
-        if pd.isna(reporting_date) or pd.isna(fye):
-            return pd.NaT
-
-        try:
-            fye = str(fye).zfill(4)
-
-            month = int(fye[:2])
-            day = int(fye[2:])
-
-            fiscal_end = pd.Timestamp(
-                year=reporting_date.year,
-                month=month,
-                day=day,
-            )
-
-            if reporting_date > fiscal_end:
-                fiscal_end = fiscal_end.replace(year=fiscal_end.year + 1)
-
-            return fiscal_end
-
-        except Exception:
-            return pd.NaT
 
     # ============================================================
     # Fraud Labeling
@@ -268,45 +240,39 @@ class LabelMerger:
         firm_years["certainty_start"] = pd.NA
         firm_years["certainty_end"] = pd.NA
 
+        positions = {
+            name: firm_years.columns.get_loc(name)
+            for name in (
+                "fraudulent",
+                "matched_fraud_start",
+                "matched_fraud_end",
+                "certainty_start",
+                "certainty_end",
+            )
+        }
         cik_arr = firm_years["cik"].to_numpy()
         reporting_arr = firm_years["reporting_date"].to_numpy()
-        fye_arr = firm_years["fye"].to_numpy()
         matched_ciks = set()
         fraud_ciks = set(fraud_lookup.keys())
         firm_ciks = set(firm_years["cik"].unique())
         multiple_matches = np.zeros(len(firm_years), dtype=int)
 
         for cik, periods in fraud_lookup.items():
-            cik_mask = cik_arr == cik
+            indices = np.flatnonzero(cik_arr == cik)
 
-            if not cik_mask.any():
+            if not len(indices):
                 continue
 
             matched_ciks.add(cik)
-            indices = np.where(cik_mask)[0]
 
             for idx in indices:
-                reporting_date = (
-                    pd.Timestamp(reporting_arr[idx])
-                    if not pd.isna(reporting_arr[idx])
-                    else pd.NaT
-                )
-                fiscal_end = self.fiscal_year_end(reporting_date, fye_arr[idx])
-
-                matches = []
-
-                for fraud_start, fraud_end, cert_start, cert_end in periods:
-                    reporting_match = (
-                        pd.notna(reporting_date)
-                        and fraud_start <= reporting_date <= fraud_end
-                    )
-
-                    fiscal_match = (
-                        pd.notna(fiscal_end) and fraud_start <= fiscal_end <= fraud_end
-                    )
-
-                    if reporting_match or fiscal_match:
-                        matches.append((fraud_start, fraud_end, cert_start, cert_end))
+                value = reporting_arr[idx]
+                reporting_date = pd.NaT if pd.isna(value) else pd.Timestamp(value)
+                matches = [
+                    period
+                    for period in periods
+                    if period_overlaps(reporting_date, period[0], period[1])
+                ]
 
                 if not matches:
                     continue
@@ -314,20 +280,12 @@ class LabelMerger:
                 if len(matches) > 1:
                     multiple_matches[idx] += 1
 
-                fraudulent_column = firm_years.columns.get_loc("fraudulent")
-                firm_years.iat[idx, fraudulent_column] = 1
-                firm_years.iat[
-                    idx, firm_years.columns.get_loc("matched_fraud_start")
-                ] = matches[0][0]
-                firm_years.iat[idx, firm_years.columns.get_loc("matched_fraud_end")] = (
-                    matches[0][1]
-                )
-                firm_years.iat[idx, firm_years.columns.get_loc("certainty_start")] = (
-                    matches[0][2]
-                )
-                firm_years.iat[idx, firm_years.columns.get_loc("certainty_end")] = (
-                    matches[0][3]
-                )
+                fraud_start, fraud_end, cert_start, cert_end = matches[0]
+                firm_years.iat[idx, positions["fraudulent"]] = 1
+                firm_years.iat[idx, positions["matched_fraud_start"]] = fraud_start
+                firm_years.iat[idx, positions["matched_fraud_end"]] = fraud_end
+                firm_years.iat[idx, positions["certainty_start"]] = cert_start
+                firm_years.iat[idx, positions["certainty_end"]] = cert_end
 
         self.multiple_fraud_period_matches = int(multiple_matches.sum())
         self.matched_ciks = len(matched_ciks)
@@ -336,7 +294,7 @@ class LabelMerger:
         self.clean_count = len(firm_years) - self.fraudulent_count
         self.fraud_rate = round(self.fraudulent_count / len(firm_years), 6)
 
-        logger.info("Fraud labeling complete.")
+        logger.info("Fraud labeling complete (fiscal-period overlap rule).")
         return firm_years
 
     # ============================================================
@@ -427,6 +385,7 @@ class LabelMerger:
         """
 
         return {
+            "label_rule": "fiscal_period_overlap",
             "total_firm_years": self.total_firm_years,
             "fraudulent_count": self.fraudulent_count,
             "clean_count": self.clean_count,

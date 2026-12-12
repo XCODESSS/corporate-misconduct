@@ -2,6 +2,9 @@
 
 import pandas as pd
 from src.ingestion.ingest_labels import FraudPeriodsIngestion
+from src.ingestion.merge_labels import LabelMerger, period_overlaps
+
+T = pd.Timestamp
 
 
 def make_aaer(**overrides: str) -> dict:
@@ -45,3 +48,39 @@ def test_prepared_periods_keep_release_identity() -> None:
     assert prepared.loc[0, "aaer_record_time"] == "2017-01-18T08:24:41-05:00"
     assert prepared.loc[0, "fsf"] == "1"
     assert prepared.loc[0, "corruption"] == "0"
+
+
+def test_fiscal_year_overlapping_fraud_window_is_positive() -> None:
+    assert period_overlaps(T("2005-12-31"), T("2005-01-01"), T("2005-06-30"))
+
+
+def test_fiscal_years_outside_fraud_window_are_negative() -> None:
+    assert not period_overlaps(T("2004-12-31"), T("2005-01-01"), T("2005-06-30"))
+    assert not period_overlaps(T("2006-06-30"), T("2005-01-01"), T("2005-06-30"))
+    assert not period_overlaps(pd.NaT, T("2005-01-01"), T("2005-06-30"))
+
+
+def test_label_dataset_uses_overlap_rule() -> None:
+    firm_years = pd.DataFrame(
+        {
+            "cik": ["0000000001", "0000000001"],
+            "reporting_date": [T("2004-12-31"), T("2005-12-31")],
+        }
+    )
+    lookup = {"0000000001": [(T("2005-01-01"), T("2005-06-30"), 1, 1)]}
+
+    labeled = LabelMerger().label_dataset(firm_years, lookup)
+
+    assert labeled["fraudulent"].tolist() == [0, 1]
+    assert labeled.loc[1, "matched_fraud_end"] == T("2005-06-30")
+
+
+def test_reporting_dates_parse_with_explicit_day_first_format() -> None:
+    firm_years = pd.DataFrame(
+        {"cik": ["1", "2"], "reporting_date": ["2009-03-05", "31-12-2009"]}
+    )
+
+    prepared, _ = LabelMerger().prepare_datasets(firm_years, pd.DataFrame({"cik": []}))
+
+    assert pd.isna(prepared.loc[0, "reporting_date"])
+    assert prepared.loc[1, "reporting_date"] == T("2009-12-31")
