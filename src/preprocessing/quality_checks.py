@@ -262,6 +262,8 @@ class QualityChecker:
                 pa.field("reporting_date", pa.timestamp("us")),
                 pa.field("url", pa.string()),
                 pa.field("mda", pa.string()),
+                pa.field("mda_table_count", pa.int64()),
+                pa.field("mda_table_char_share", pa.float64()),
                 pa.field("fraudulent", pa.int64()),
                 pa.field("matched_fraud_start", pa.timestamp("us")),
                 pa.field("matched_fraud_end", pa.timestamp("us")),

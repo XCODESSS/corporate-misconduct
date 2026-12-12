@@ -33,6 +33,27 @@ logger = get_logger(__name__)
 
 HTML_TAG_RE = re.compile(r"<[^>]+>")
 WHITESPACE_RE = re.compile(r"\s+")
+TABLE_BLOCK_RE = re.compile(r"##TABLE_START.*?(?:##TABLE_END|\Z)", re.DOTALL)
+LEFTOVER_MARKER_RE = re.compile(r"##PAGE[ \t]*\d*|##TABLE_(?:START|END)")
+
+
+def split_tables(text: str) -> tuple[str, int, float]:
+    """
+    Move marked tables out of the prose.
+
+    Returns the prose, the number of tables and the share of
+    non-whitespace characters that belonged to tables. A table
+    without an end marker runs to the end of the text.
+    """
+
+    tables = TABLE_BLOCK_RE.findall(text)
+    prose = TABLE_BLOCK_RE.sub("\n\n", text)
+    prose = LEFTOVER_MARKER_RE.sub(" ", prose)
+    table_chars = sum(len("".join(table.split())) for table in tables)
+    prose_chars = len("".join(prose.split()))
+    total = table_chars + prose_chars
+    share = table_chars / total if total else 0.0
+    return prose, len(tables), share
 
 
 class MdaTextCleaner:
@@ -58,55 +79,44 @@ class MdaTextCleaner:
     # ============================================================
 
     @staticmethod
-    def clean_mda_text(value: Any) -> str:
+    def clean_mda_parts(value: Any) -> tuple[str, int, float]:
         """
-        Clean a single MD&A text value.
+        Clean one MD&A value and separate its tables.
 
-        Operations
-        ----------
-        - Decode HTML entities
-        - Remove HTML/XML tags
-        - Normalize Unicode (NFKC)
-        - Remove control characters
-        - Collapse excessive whitespace
+        Operations: decode HTML entities, remove HTML/XML tags,
+        move marked tables out of the prose, normalize Unicode
+        (NFKC), remove control characters, collapse spaces/tabs
+        and excessive blank lines.
 
-        Returns
-        -------
-        Cleaned text. May be an empty string if the
-        original value is missing or contains only
-        removable content.
+        Returns (prose, table_count, table_char_share).
         """
 
         if value is None:
-            return ""
+            return "", 0, 0.0
 
         text = str(value)
 
         if not text.strip():
-            return ""
+            return "", 0, 0.0
 
-        # Decode HTML entities
         text = html.unescape(text)
-
-        # Remove HTML/XML tags
         text = HTML_TAG_RE.sub(" ", text)
-
-        # Normalize Unicode
+        text, table_count, table_share = split_tables(text)
         text = unicodedata.normalize("NFKC", text)
-
-        # Remove control characters
         text = MdaTextCleaner._remove_control_characters(text)
-
-        # Normalize line endings
         text = re.sub(r"\r\n?", "\n", text)
-
-        # Collapse spaces and tabs
         text = re.sub(r"[ \t]+", " ", text)
-
-        # Collapse excessive blank lines
         text = re.sub(r"\n{3,}", "\n\n", text)
 
-        return text.strip()
+        return text.strip(), table_count, table_share
+
+    @staticmethod
+    def clean_mda_text(value: Any) -> str:
+        """
+        Clean a single MD&A value and return only the prose.
+        """
+
+        return MdaTextCleaner.clean_mda_parts(value)[0]
 
     @staticmethod
     def _remove_control_characters(text: str) -> str:
@@ -147,7 +157,11 @@ class MdaTextCleaner:
 
         cleaned_record = dict(record)
 
-        cleaned_record["mda"] = self.clean_mda_text(record.get("mda"))
+        prose, table_count, table_share = self.clean_mda_parts(record.get("mda"))
+
+        cleaned_record["mda"] = prose
+        cleaned_record["mda_table_count"] = table_count
+        cleaned_record["mda_table_char_share"] = table_share
 
         return cleaned_record
 
