@@ -94,3 +94,20 @@ The ML review found: 69% of M2 test positives (66% in v2) belong to an issuer al
 Contract `v2-baselines-v1` (`src/evaluation/v2_protocol.py`): expanding-window single-year folds with ≥ 30 test positives (2-year windows only if fewer than 10 qualify; on the 2026-12-12 v2 table 18 folds qualify: 1998–2006, 2010–2018, checked from label counts only); training rows of an AAER case that continues into the test window are removed (runs A and B); seeded random tie-breaking; lift over random review; new-company recall; training-fold median imputation, log1p of count features and 1/99 percentile clipping; logistic regression (C=1, lbfgs, unweighted) with sigmoid calibration learned on the later ~20% of training years and applied to the same model; dummy = training prevalence; paired issuer-cluster bootstrap, seed 52, 200 replicates.
 
 Runs, all user-executed: A (M2's 23 features), A_serial (the same without serial exclusion, measuring how much repeat issuers inflate results), B (all 38 v2 features). Comparisons: A vs A_serial, A vs B. M2 code and results are unchanged. No point-in-time-label run, no tuning, no other model families, and no 2019–2022 access are authorized by this decision.
+
+## D-014 — Pre-registered filing-delay follow-up runs
+
+Date: 2026-12-12. Status: requested by the user after runs A, A_serial and B; fixed before either follow-up run exists.
+
+Question: how much of run B's gain over A depends on filing delay and on filings made more than a year late, which may follow public disclosure of the misconduct?
+
+Two runs under contract `v2-baselines-v1`, identical to run B except as stated:
+
+- `B_no_delay`: B's 38 features minus `filing_delay_log_days` (37 features).
+- `B_no_late`: B's 38 features, with filings whose filing date is more than 365 days after their reporting date removed from training and test. It keeps D-013's 18-fold schedule (1998–2006, 2010–2018) even if a fold falls below 30 test positives, so the comparison with B stays paired.
+
+Comparisons, logistic right minus left, same paired issuer bootstrap (seed 52, 200 replicates): `B_no_delay − B` on identical test rows; `B_no_late − B` on the test rows both runs share (B's predictions restricted to rows kept in B_no_late). Reported metrics: recall in the top 5%, lift over random review, new-company recall and PR-AUC, overall and separately for 1998–2006 and 2010–2018.
+
+Interpretation fixed in advance: if `B_no_delay − B` recall has an interval entirely below zero and a point estimate below −5.8 pts (half of B's 11.5-pt gain over A), filing delay carries most of the gain. If `B_no_late − B` recall has an interval entirely below zero, the gain depends on late filers. Otherwise the gain is not attributed to filing delay.
+
+Implementation needed before the runs: register both runs in `src/evaluation/v2_protocol.py`, add the late-filer filter, and let `compare_runs` restrict to shared test rows; existing runs A, A_serial and B keep their definitions and outputs. Not authorized by this decision: rolling training windows, tuning, other model families, SHAP, or any 2019–2022 access.

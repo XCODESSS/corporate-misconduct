@@ -23,3 +23,16 @@ Prior-session memory helped locate the correctly spelled checkout and identify s
 A read-only development/source inspection found one LM row per `(CIK, accession)` for all 41,748 targets, with zero date/form/CPR mismatches. Accession alone returned 43,001 source rows; 358 target URLs have a directory CIK different from the target CIK. Preserve target company identity instead of inferring it from the URL or accession prefix.
 
 Source definitions, current hashes, counts and daily-availability limits are recorded in [the repair specification](../lm_filing_match_spec.md), with LM and SEC references checked on 2026-09-27. This is planning evidence, not a completed rebuild.
+
+## 2026-12-12 — v2 baselines: era reversal, new features and serial exclusion
+
+Evidence: [experiment log](../experiment_log.md#2026-12-12--v2-baselines-a-a_serial-and-b-completed); runs under `reports/v2_baselines/`; protocol [D-013](DECISIONS.md#d-013--pre-registered-v2-baseline-protocol).
+
+| Finding | Evidence | Implication |
+| --- | --- | --- |
+| M2's 23 features reverse after 2007. | Run A: ROC-AUC 0.55–0.67 in 8 of 9 folds 1998–2006, but 0.36–0.49 in all 9 folds 2010–2018. | A single macro average hides an era effect; report early and late folds separately. |
+| The v2 features remove the late-era reversal. | Run B: ROC-AUC above 0.5 in all 9 late folds (mean 0.62); recall 18.5% vs 7.0% for A, interval +8.2 to +15.2 pts. | v2 features carry real retrospective signal; the gain must be attributed before it is trusted. |
+| Serial-fraud exclusion barely matters here. | A_serial − A recall −0.1 pts (−1.0 to +1.2). | The earlier expectation that repeat companies inflated M2 is not supported. Keep the exclusion as the correct protocol. M2's 9.7% → A's 7.0% is driven by the other v2 changes together, which these runs do not separate. |
+| Detection extends to companies without a fraud history. | B new-company recall 14.0% vs 6.9% for A (+3.5 to +11.8 pts), on 295 new-company test positives. | The most conservative measure also improves, though per-fold counts are small (6–39). |
+| Filing delay is the strongest new single feature, with a possible after-the-fact component. | Univariate AUC (no fitting): 0.64 in 1998–2006, 0.57 in 2010–2018. Filings more than 365 days late are 11.9% positive (159 filings) against 2.5% overall. | Some late filings may follow public disclosure of the misconduct (compare the 2026-10-01 non-reliance finding), which would make detection partly after the fact. Tested by the D-014 runs. |
+| A row-order dummy understated random review. | Seeded tie-break dummy: 4.0% recall; M2 row-order dummy: 2.9%. | Compare models against random review, not against a tie-ordered dummy. |

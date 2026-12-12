@@ -1,5 +1,28 @@
 ﻿# Experiment Log
 
+## 2026-12-12 — v2 baselines A, A_serial and B completed
+
+Protocol `v2-baselines-v1`, pre-registered in [D-013](roadmap/DECISIONS.md#d-013--pre-registered-v2-baseline-protocol); code `a9af935` on branch `v2-baselines`. Input: development dataset v2 (41,739 filings, 999 positives, features SHA-256 `1e5141d5ea4bc19a567ece45a5618a25c31bf510b477667bfd1a5a2d22be88b7`). 18 single-year folds (1998–2006, 2010–2018; 1994–1997 and 2007–2009 have fewer than 30 test positives). Paired issuer-cluster bootstrap, 200 replicates, all valid. Execution: the agent started each run in a visible terminal at the user's explicit request on 2026-12-12; each run took about 25 seconds. Outputs: `reports/v2_baselines/A-2e2fe2be488d`, `A_serial-15b7ecbcb07e`, `B-1fa195fd2e05`, and the two `compare-*.json` files beside them.
+
+| Logistic, macro over 18 folds | A (M2's 23 features) | A_serial (no serial exclusion) | B (all 38 v2 features) |
+| --- | --- | --- | --- |
+| Recall in top 5% | 7.0% | 6.9% | 18.5% |
+| Lift over random review | +1.9 pts | +1.9 pts | +13.5 pts |
+| New-company recall | 6.9% | 7.1% | 14.0% |
+| PR-AUC ÷ prevalence | 1.27 | 1.28 | 3.53 |
+| ROC-AUC 1998–2006 / 2010–2018 | 0.59 / 0.41 | 0.61 / 0.41 | 0.58 / 0.62 |
+| 2010–2018 folds with ROC-AUC below 0.5 | 9 of 9 | 9 of 9 | 0 of 9 |
+
+The dummy (training prevalence, seeded tie-break) reached 4.0% recall, close to the 5% random expectation; M2's row-order dummy reached 2.9%.
+
+Paired comparisons (right minus left, 95% interval):
+
+- A_serial − A: recall −0.1 pts (−1.0 to +1.2); new-company recall +0.2 pts (−1.8 to +2.4); PR-AUC +0.001 (−0.004 to +0.006).
+- B − A: recall +11.5 pts (+8.2 to +15.2); new-company recall +7.1 pts (+3.5 to +11.8); PR-AUC +0.043 (+0.034 to +0.068).
+- Logistic − dummy within A: recall +3.0 pts (−0.7 to +4.7); PR-AUC +0.016 (+0.013 to +0.028).
+
+Disposition: retrospective development evidence only. The v2 features clearly improve ranking over M2's features, including on companies with no prior positive in training. Serial-fraud exclusion did not change results. A follow-up is pre-registered in [D-014](roadmap/DECISIONS.md#d-014--pre-registered-filing-delay-follow-up-runs) because filing delay, the strongest new feature on its own, may partly reflect filings made after misconduct surfaced. No tuning, other model families, SHAP or 2019–2022 access ran.
+
 ## 2026-09-28 — Candidate promoted; M2 prepared for user execution
 
 Promotion: `07e7be2`. M2 implementation: `ec69ee2`. [Run guide](m2_baselines.md); [preparation evidence](audits/2026-09-28-m2-preparation.md).
