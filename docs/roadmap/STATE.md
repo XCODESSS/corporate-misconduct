@@ -34,6 +34,8 @@ Source availability is verified only at recorded filing-date resolution. Exact p
 
 ## Next action
 
+**v2 baseline protocol ready for user runs (2026-12-12).** Pre-registered in [D-013](DECISIONS.md#d-013--pre-registered-v2-baseline-protocol). Check: `python scripts/run_v2_baselines.py preflight` (no fitting). Run: `python scripts/run_v2_baselines.py run --run A --execute`, then `--run A_serial`, then `--run B`. Compare: `python scripts/run_v2_baselines.py compare --left <A dir> --right <A_serial dir>` and `--left <A dir> --right <B dir>` (directory names under `reports/v2_baselines/`). Headline metrics: `recall_lift`, `new_company_recall`, `pr_auc_lift`.
+
 **Development dataset v2 code ready for user build (2026-12-12).** Bugs 1a–1g, cleaning items and four new feature groups are implemented and tested; see [D-012](DECISIONS.md#d-012--development-dataset-v2-preprocessing-fixes-label-corrections-new-features). The user builds it with `python -m src.pipeline.run_v2_pipeline --through features` (resume with `--from <stage>`). Outputs: `data/processed/v2/development_features.parquet` and its manifest; stage reports in `data/interim/v2/validated/`. Frozen M1/M2 artifacts are untouched. Next: inspect `quality_check_report.json` → `development_label_rates` (dropped-filing bias check), then a separately planned, user-run baseline on v2.
 
 The user runs preflight, then the 1998 skeleton with `--execute` and a chosen time budget. Review its completed output before invoking full mode with that skeleton ID. Exact PowerShell commands are in [M2 run guide](../m2_baselines.md). The agent is explicitly not authorized to run models.
