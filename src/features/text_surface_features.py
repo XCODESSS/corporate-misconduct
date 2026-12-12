@@ -15,7 +15,17 @@ LONG_SENTENCE_WORD_COUNT = 25
 COMPLEX_WORD_SYLLABLE_COUNT = 3
 
 WORD_PATTERN = re.compile(r"[A-Za-z]+(?:'[A-Za-z]+)?")
-SENTENCE_PATTERN = re.compile(r"[.!?]+")
+SENTENCE_BOUNDARY = re.compile(
+    r"(?:(?<=[.!?])|(?<=[.!?][\"')\]]))\s+(?=[\"'(\[]?[A-Z0-9$])"
+)
+ABBREVIATIONS = frozenset(
+    {
+        "inc", "corp", "co", "ltd", "no", "nos", "mr", "mrs", "ms", "dr",
+        "jr", "sr", "st", "vs", "etc", "approx", "fig", "u.s", "e.g", "i.e",
+        "jan", "feb", "mar", "apr", "jun", "jul", "aug", "sep", "sept",
+        "oct", "nov", "dec",
+    }
+)  # fmt: skip
 VOWEL_GROUP_PATTERN = re.compile(r"[aeiouy]+", re.IGNORECASE)
 
 
@@ -101,11 +111,31 @@ def _has_text(text: Any) -> bool:
 
 
 def _split_sentences(text: str) -> list[str]:
-    return [
-        sentence.strip()
-        for sentence in SENTENCE_PATTERN.split(text)
-        if sentence.strip()
-    ]
+    """Split on sentence-ending punctuation and on line breaks.
+
+    A period inside a number never splits (no whitespace follows it).
+    A split after a known abbreviation or a single initial is undone.
+    """
+    sentences: list[str] = []
+    for paragraph in text.split("\n"):
+        merged: list[str] = []
+        for piece in (part.strip() for part in SENTENCE_BOUNDARY.split(paragraph)):
+            if not piece:
+                continue
+            if merged and _ends_with_abbreviation(merged[-1]):
+                merged[-1] = f"{merged[-1]} {piece}"
+            else:
+                merged.append(piece)
+        sentences.extend(merged)
+    return [sentence for sentence in sentences if WORD_PATTERN.search(sentence)]
+
+
+def _ends_with_abbreviation(sentence: str) -> bool:
+    token = sentence.split()[-1].lstrip("(\"'").lower()
+    if not token.endswith("."):
+        return False
+    core = token.rstrip(".")
+    return core in ABBREVIATIONS or (len(core) == 1 and core.isalpha())
 
 
 def _count_syllables(word: str) -> int:

@@ -37,3 +37,21 @@ def test_add_text_surface_features_preserves_rows_and_schema() -> None:
     assert len(enriched_dataframe) == len(dataframe)
     assert set(settings.TEXT_SURFACE_FEATURE_COLUMNS).issubset(enriched_dataframe)
     assert enriched_dataframe.loc[1, "mda_text_available"] == 0.0
+
+
+def test_sentence_count_ignores_decimals_and_abbreviations() -> None:
+    text = (
+        "Revenue rose 3.5% to $1,250.4 million for U.S. operations "
+        "(see www.example.com). Net loss was $0.12 per share at Acme Inc. "
+        "Holdings unit."
+    )
+
+    features = extract_text_surface_features(text)
+
+    assert features["mda_sentence_count"] == 2.0
+
+
+def test_paragraph_breaks_end_sentences() -> None:
+    features = extract_text_surface_features("Results of Operations\n\nRevenue rose.")
+
+    assert features["mda_sentence_count"] == 2.0
