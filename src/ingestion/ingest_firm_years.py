@@ -3,12 +3,10 @@ Ingest FinNLP firm-year datasets.
 
 Responsibilities
 ----------------
-- Load firm_years.json.
-- Load firm_years_labels.json.
-- Validate both datasets.
-- Ensure schemas match.
-- Concatenate datasets.
-- Save a combined Parquet dataset.
+- Stream firm_years.json and firm_years_labels.json in fixed-size
+  batches, so memory use depends on the batch size, not the file size.
+- Validate required columns and compare the two schemas.
+- Write one combined Parquet dataset, firm years first, then labels.
 - Generate an ingestion report.
 
 This module DOES NOT
@@ -22,22 +20,42 @@ This module DOES NOT
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 import configs.settings as settings
 import ijson
-import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
 
+STRING_COLUMNS = [
+    "name",
+    "city",
+    "state",
+    "sic",
+    "incorp_state",
+    "filing_type",
+    "fye",
+    "filing_date",
+    "reporting_date",
+    "url",
+    "mda",
+]
+
+OUTPUT_SCHEMA = pa.schema(
+    [("cik", pa.int64())] + [(column, pa.string()) for column in STRING_COLUMNS]
+)
+
+DEFAULT_BATCH_SIZE = 2_000
+
 
 class FirmYearsIngestion:
     """
-    Ingest and combine the FinNLP firm-year datasets.
+    Ingest and combine the FinNLP firm-year datasets batch by batch.
     """
 
     FIRM_YEARS_FILE = settings.FINNLP_DIR / "firm_years.json"
@@ -58,216 +76,111 @@ class FirmYearsIngestion:
         "mda",
     ]
 
-    def __init__(self) -> None:
+    def __init__(self, batch_size: int = DEFAULT_BATCH_SIZE) -> None:
+        if batch_size < 1:
+            raise ValueError("batch_size must be at least 1")
+
+        self.batch_size = batch_size
         self.firm_year_rows = 0
         self.label_rows = 0
         self.total_rows = 0
-
+        self.batches_written = 0
         self.schema_match = False
+        self.dropped_unknown_columns: list[str] = []
 
     # ============================================================
-    # Loading
+    # Streaming
     # ============================================================
 
-    def load_dataset(
+    def iter_batches(
         self,
         dataset_path: Path,
-    ) -> pd.DataFrame:
+    ) -> Iterator[list[dict[str, Any]]]:
         """
-        Load a FinNLP JSON dataset using streaming.
-
-        Uses ijson to stream records one at a time,
-        avoiding loading the full 4.9GB file into memory
-        before DataFrame construction.
-
-        Parameters
-        ----------
-        dataset_path
-            Path to the JSON file.
-
-        Returns
-        -------
-        pandas.DataFrame
+        Yield lists of at most batch_size records from a JSON array.
+        Only the current batch is held in memory.
         """
-        logger.info(
-            "Loading %s",
-            dataset_path.name,
-        )
 
-        records = []
+        batch: list[dict[str, Any]] = []
 
-        with open(
-            dataset_path,
-            "rb",
-        ) as file:
-            for record in ijson.items(
-                file,
-                "item",
-            ):
-                records.append(record)
+        with open(dataset_path, "rb") as file:
+            for record in ijson.items(file, "item", use_float=True):
+                batch.append(record)
 
-        dataframe = pd.DataFrame.from_records(
-            records,
-        )
+                if len(batch) >= self.batch_size:
+                    yield batch
+                    batch = []
 
-        logger.info(
-            "Loaded %d records.",
-            len(dataframe),
-        )
+        if batch:
+            yield batch
 
-        return dataframe
+    def write_dataset(
+        self,
+        dataset_path: Path,
+        writer: pq.ParquetWriter,
+    ) -> tuple[int, set[str]]:
+        """
+        Stream one dataset into the open writer.
+
+        Returns the number of rows written and every field name seen.
+        Raises ValueError when a required column never appears.
+        """
+
+        logger.info("Streaming %s in batches of %d", dataset_path.name, self.batch_size)
+
+        rows = 0
+        columns_seen: set[str] = set()
+
+        for batch in self.iter_batches(dataset_path):
+            for record in batch:
+                columns_seen.update(record)
+
+            writer.write_table(pa.Table.from_pylist(batch, schema=OUTPUT_SCHEMA))
+
+            rows += len(batch)
+            self.batches_written += 1
+
+            logger.info("%s: %d records written", dataset_path.name, rows)
+
+        missing = [c for c in self.REQUIRED_COLUMNS if c not in columns_seen]
+
+        if missing:
+            raise ValueError(f"{dataset_path.name} is missing columns: {missing}")
+
+        return rows, columns_seen
 
     # ============================================================
-    # Validation
+    # Schema comparison
     # ============================================================
 
-    def validate_required_columns(
+    def compare_schemas(
         self,
-        dataframe: pd.DataFrame,
-        dataset_name: str,
+        firm_year_columns: set[str],
+        label_columns: set[str],
     ) -> None:
         """
-        Ensure all required columns exist.
+        Record whether both files carry the same fields, and which
+        fields are not in the output schema (they are not written).
         """
 
-        missing_columns = [
-            column
-            for column in self.REQUIRED_COLUMNS
-            if column not in dataframe.columns
-        ]
+        self.schema_match = firm_year_columns == label_columns
 
-        if missing_columns:
-            raise ValueError(f"{dataset_name} is missing columns: {missing_columns}")
-
-        logger.info(
-            "%s contains all required columns.",
-            dataset_name,
-        )
-
-    def validate_schema(
-        self,
-        firm_years: pd.DataFrame,
-        label_firm_years: pd.DataFrame,
-    ) -> None:
-        """
-        Compare schemas of both datasets.
-
-        Does NOT raise on mismatch.
-
-        Reason: pd.concat handles column alignment
-        automatically by filling missing columns with NaN.
-        A hard crash here would be too aggressive for
-        datasets from the same authors that may have
-        minor column differences.
-
-        Instead, differences are logged as warnings
-        so the ingestion report captures them.
-        """
-
-        left = set(firm_years.columns)
-        right = set(label_firm_years.columns)
-
-        only_in_left = sorted(left - right)
-        only_in_right = sorted(right - left)
-
-        if only_in_left or only_in_right:
-            logger.warning("Schema difference detected.")
-
+        if not self.schema_match:
             logger.warning(
-                "Only in firm_years: %s",
-                only_in_left,
+                "Schema difference. Only in firm_years: %s. Only in labels: %s.",
+                sorted(firm_year_columns - label_columns),
+                sorted(label_columns - firm_year_columns),
             )
 
+        self.dropped_unknown_columns = sorted(
+            (firm_year_columns | label_columns) - set(OUTPUT_SCHEMA.names)
+        )
+
+        if self.dropped_unknown_columns:
             logger.warning(
-                "Only in labels: %s",
-                only_in_right,
+                "Fields not in the output schema were dropped: %s",
+                self.dropped_unknown_columns,
             )
-
-            logger.warning("pd.concat will fill missing columns with NaN.")
-
-            self.schema_match = False
-
-        else:
-            logger.info(
-                "Schema validation successful. Both datasets have identical columns."
-            )
-
-            self.schema_match = True
-
-    # ============================================================
-    # Combine Datasets
-    # ============================================================
-
-    def combine_datasets(
-        self,
-        firm_years: pd.DataFrame,
-        label_firm_years: pd.DataFrame,
-    ) -> pd.DataFrame:
-        """
-        Concatenate both firm-year datasets.
-
-        Notes
-        -----
-        No deduplication is performed here.
-
-        Deduplication is handled later by
-        src/preprocessing/deduplicate.py.
-        """
-
-        logger.info("Combining firm-year datasets...")
-
-        self.firm_year_rows = len(firm_years)
-        self.label_rows = len(label_firm_years)
-
-        combined = pd.concat(
-            [
-                firm_years,
-                label_firm_years,
-            ],
-            axis=0,
-            ignore_index=True,
-        )
-
-        self.total_rows = len(combined)
-
-        logger.info(
-            "Combined dataset contains %d records.",
-            self.total_rows,
-        )
-
-        return combined
-
-    # ============================================================
-    # Save Dataset
-    # ============================================================
-
-    def save_dataset(
-        self,
-        dataframe: pd.DataFrame,
-    ) -> None:
-        """
-        Save the combined dataset as Parquet.
-        """
-
-        logger.info("Writing combined dataset...")
-
-        table = pa.Table.from_pandas(
-            dataframe,
-            preserve_index=False,
-        )
-
-        pq.write_table(
-            table,
-            self.OUTPUT_FILE,
-            compression="snappy",
-        )
-
-        logger.info("Combined dataset written to:")
-
-        logger.info(
-            "%s",
-            self.OUTPUT_FILE,
-        )
 
     # ============================================================
     # Reporting
@@ -283,45 +196,24 @@ class FirmYearsIngestion:
             "label_firm_year_records": self.label_rows,
             "combined_records": self.total_rows,
             "schema_match": self.schema_match,
+            "dropped_unknown_columns": self.dropped_unknown_columns,
+            "batch_size": self.batch_size,
+            "batches_written": self.batches_written,
             "deduplication_performed": False,
             "deduplication_stage": "src/preprocessing/deduplicate.py",
         }
 
-    def write_report(
-        self,
-    ) -> None:
+    def write_report(self) -> None:
         """
         Write the ingestion report.
         """
 
-        logger.info("Writing ingestion report...")
+        with open(self.REPORT_FILE, "w", encoding="utf-8") as file:
+            json.dump(self.report(), file, indent=4, ensure_ascii=False)
 
-        with open(
-            self.REPORT_FILE,
-            "w",
-            encoding="utf-8",
-        ) as file:
-            json.dump(
-                self.report(),
-                file,
-                indent=4,
-                ensure_ascii=False,
-            )
+        logger.info("Ingestion report written to: %s", self.REPORT_FILE)
 
-        logger.info("Ingestion report written to:")
-
-        logger.info(
-            "%s",
-            self.REPORT_FILE,
-        )
-        # ============================================================
-
-    # Summary
-    # ============================================================
-
-    def log_summary(
-        self,
-    ) -> None:
+    def log_summary(self) -> None:
         """
         Log an ingestion summary.
         """
@@ -331,11 +223,7 @@ class FirmYearsIngestion:
         logger.info("=" * 70)
 
         for key, value in self.report().items():
-            logger.info(
-                "%s: %s",
-                key,
-                value,
-            )
+            logger.info("%s: %s", key, value)
 
         logger.info("=" * 70)
 
@@ -343,76 +231,47 @@ class FirmYearsIngestion:
     # Pipeline
     # ============================================================
 
-    def run(
-        self,
-    ) -> None:
+    def run(self) -> None:
         """
         Execute the ingestion pipeline.
+
+        Writes to a temporary file and renames it at the end, so a
+        failed run never leaves a partial output behind.
         """
 
         logger.info("=" * 70)
-
         logger.info("Starting firm-year ingestion...")
 
-        # --------------------------------------------------------
-        # Load datasets
-        # --------------------------------------------------------
+        partial = self.OUTPUT_FILE.with_name(self.OUTPUT_FILE.name + ".partial")
+        partial.unlink(missing_ok=True)
 
-        firm_years = self.load_dataset(
-            self.FIRM_YEARS_FILE,
-        )
+        try:
+            with pq.ParquetWriter(
+                partial, OUTPUT_SCHEMA, compression="snappy"
+            ) as writer:
+                self.firm_year_rows, firm_year_columns = self.write_dataset(
+                    self.FIRM_YEARS_FILE, writer
+                )
+                self.label_rows, label_columns = self.write_dataset(
+                    self.LABEL_FIRM_YEARS_FILE, writer
+                )
+        except BaseException:
+            partial.unlink(missing_ok=True)
+            raise
 
-        label_firm_years = self.load_dataset(
-            self.LABEL_FIRM_YEARS_FILE,
-        )
+        partial.replace(self.OUTPUT_FILE)
 
-        # --------------------------------------------------------
-        # Validate datasets
-        # --------------------------------------------------------
-
-        self.validate_required_columns(
-            firm_years,
-            "firm_years.json",
-        )
-
-        self.validate_required_columns(
-            label_firm_years,
-            "firm_years_labels.json",
-        )
-
-        self.validate_schema(
-            firm_years,
-            label_firm_years,
-        )
-
-        # --------------------------------------------------------
-        # Combine datasets
-        # --------------------------------------------------------
-
-        combined = self.combine_datasets(
-            firm_years,
-            label_firm_years,
-        )
-
-        # --------------------------------------------------------
-        # Save outputs
-        # --------------------------------------------------------
-
-        self.save_dataset(
-            combined,
-        )
+        self.total_rows = self.firm_year_rows + self.label_rows
+        self.compare_schemas(firm_year_columns, label_columns)
 
         self.write_report()
-
         self.log_summary()
 
         logger.info("Firm-year ingestion completed successfully.")
-
         logger.info("=" * 70)
 
-    # ============================================================
 
-
+# ============================================================
 # Public API
 # ============================================================
 
@@ -422,9 +281,7 @@ def ingest_firm_years() -> None:
     Execute the firm-year ingestion pipeline.
     """
 
-    pipeline = FirmYearsIngestion()
-
-    pipeline.run()
+    FirmYearsIngestion().run()
 
 
 def main() -> None:
