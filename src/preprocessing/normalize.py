@@ -92,36 +92,28 @@ class TextNormalizer:
     @staticmethod
     def normalize_whitespace(text: str) -> str:
         """
-        Collapse repeated whitespace.
+        Collapse spaces and tabs, keep paragraph breaks.
         """
 
-        return re.sub(
-            r"\s+",
-            " ",
-            text,
-        ).strip()
+        text = re.sub(r"[^\S\n]+", " ", text)
+        text = re.sub(r" *\n *", "\n", text)
+        text = re.sub(r"\n{3,}", "\n\n", text)
+
+        return text.strip()
 
     @staticmethod
     def normalize_spacing(text: str) -> str:
         """
-        Normalize spacing around punctuation.
+        Normalize spacing around punctuation without touching
+        numbers, abbreviations or web addresses.
         """
 
-        # Remove spaces before punctuation
+        # Remove spaces or tabs before punctuation (never newlines)
+        text = re.sub(r"[^\S\n]+([,.;:!?])", r"\1", text)
 
-        text = re.sub(
-            r"\s+([,.;:!?])",
-            r"\1",
-            text,
-        )
-
-        # Ensure one space afterwards
-
-        text = re.sub(
-            r"([,.;:!?])([^\s])",
-            r"\1 \2",
-            text,
-        )
+        # Add a space only where markup removal glued two sentences
+        # together: lowercase letter or ")" + punctuation + capital letter.
+        text = re.sub(r"(?<=[a-z)])([,.;:!?])(?=[A-Z(])", r"\1 ", text)
 
         return text
 
