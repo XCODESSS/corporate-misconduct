@@ -33,6 +33,11 @@ def main(argv=None) -> int:
     compare.add_argument("--left", required=True)
     compare.add_argument("--right", required=True)
     compare.add_argument("--replicates", type=int, default=200)
+    compare.add_argument(
+        "--shared-rows",
+        action="store_true",
+        help="Compare only the test rows both runs scored (D-014 B_no_late).",
+    )
     args = parser.parse_args(argv)
 
     if args.command in (None, "preflight"):
@@ -54,7 +59,10 @@ def main(argv=None) -> int:
         print(json.dumps({"status": "complete", "output": str(out)}))
         return 0
     result = compare_runs(
-        RESULTS_DIR / args.left, RESULTS_DIR / args.right, args.replicates
+        RESULTS_DIR / args.left,
+        RESULTS_DIR / args.right,
+        args.replicates,
+        shared_rows_only=args.shared_rows,
     )
     out = RESULTS_DIR / f"compare-{args.left}-vs-{args.right}.json"
     with out.open("x", encoding="utf-8") as stream:

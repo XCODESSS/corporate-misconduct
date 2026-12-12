@@ -18,7 +18,7 @@ from src.evaluation.v2_folds import (
 )
 from src.evaluation.v2_metrics import fold_metrics, paired_bootstrap, summarize
 from src.evaluation.v2_preprocess import FoldPreprocessor
-from src.evaluation.v2_protocol import COUNT_FEATURES, POLICY, RUNS
+from src.evaluation.v2_protocol import COUNT_FEATURES, ERAS, POLICY, RUNS
 from src.utils.fingerprints import sha256_file, sha256_json
 
 OUTPUTS = (
@@ -180,6 +180,39 @@ def fit_and_score(
     return {"dummy": dummy, "logistic": logistic}, status
 
 
+def run_manifest(
+    run_name: str, info: dict, schedule: dict, replicates: int, attempt: int
+) -> dict:
+    """Run identity. Keys are added only for runs that use them, so the
+    digests of runs A, A_serial and B stay as recorded."""
+
+    spec = RUNS[run_name]
+    manifest = {
+        "policy": POLICY,
+        "run": run_name,
+        "features": list(spec["features"]),
+        "exclude_serial": spec["exclude_serial"],
+        "input": info,
+        "schedule": schedule,
+        "replicates": replicates,
+        "attempt": attempt,
+    }
+    if "max_filing_delay_days" in spec:
+        manifest["max_filing_delay_days"] = spec["max_filing_delay_days"]
+    return manifest
+
+
+def filing_delay_mask(frame: pd.DataFrame, max_days: int | None) -> np.ndarray:
+    """Rows kept by the late-filer rule; every row when max_days is None."""
+
+    if max_days is None:
+        return np.ones(len(frame), dtype=bool)
+    filed = parse_filing_dates(frame["filing_date"]).to_numpy()
+    reported = pd.to_datetime(frame["reporting_date"]).to_numpy()
+    delay = (filed - reported) / np.timedelta64(1, "D")
+    return ~(delay > max_days)
+
+
 def run_baseline(
     run_name: str,
     features_file: Path,
@@ -195,16 +228,7 @@ def run_baseline(
     frame, info = load_v2(features_file, manifest_file)
     schedule = preflight(frame)
     features = list(spec["features"])
-    manifest = {
-        "policy": POLICY,
-        "run": run_name,
-        "features": features,
-        "exclude_serial": spec["exclude_serial"],
-        "input": info,
-        "schedule": schedule,
-        "replicates": replicates,
-        "attempt": attempt,
-    }
+    manifest = run_manifest(run_name, info, schedule, replicates, attempt)
     digest = sha256_json(manifest)
     out = results_dir / f"{run_name}-{digest[:12]}"
     out.mkdir(parents=True, exist_ok=False)
@@ -216,17 +240,28 @@ def run_baseline(
     keys = case_keys(frame)
     cik = frame["cik"].astype(str)
     log_columns = [i for i, c in enumerate(features) if c in COUNT_FEATURES]
+    on_time = filing_delay_mask(frame, spec.get("max_filing_delay_days"))
     predictions, fold_rows = [], []
     for fold in schedule["folds"]:
-        train = np.flatnonzero(years < fold["fold"])
-        test = np.flatnonzero(np.isin(years, fold["test_years"]))
+        in_train = years < fold["fold"]
+        in_test = np.isin(years, fold["test_years"])
+        late_n = int(((in_train | in_test) & ~on_time).sum())
+        train = np.flatnonzero(in_train & on_time)
+        test = np.flatnonzero(in_test & on_time)
         keep = (
             serial_keep_mask(keys, train, test)
             if spec["exclude_serial"]
             else np.ones(len(train), dtype=bool)
         )
         kept = train[keep]
-        row = {**fold, "train_kept_n": len(kept), "excluded_n": int((~keep).sum())}
+        row = {
+            **fold,
+            "test_n": len(test),
+            "positive_n": int(y[test].sum()),
+            "train_kept_n": len(kept),
+            "excluded_n": int((~keep).sum()),
+            "late_excluded_n": late_n,
+        }
         if len(np.unique(y[kept])) < 2:
             fold_rows.append({**row, "status": "skipped_training_single_class"})
             continue
@@ -275,24 +310,54 @@ def verify_complete(run_dir: Path) -> None:
             raise ValueError(f"{run_dir.name}: hash mismatch for {name}")
 
 
-def compare_runs(left: Path, right: Path, replicates: int = 200) -> dict:
-    """Paired issuer bootstrap of right-run logistic minus left-run logistic."""
+def compare_runs(
+    left: Path, right: Path, replicates: int = 200, shared_rows_only: bool = False
+) -> dict:
+    """
+    Paired issuer bootstrap of right-run logistic minus left-run logistic,
+    overall and for each era in ERAS. Runs must score the same test rows
+    unless shared_rows_only, which restricts both to the rows they share.
+    """
 
     for run_dir in (left, right):
         verify_complete(run_dir)
     a = pd.read_parquet(left / "predictions.parquet")
     b = pd.read_parquet(right / "predictions.parquet")
-    if not a["target_row"].equals(b["target_row"]) or not a["fold"].equals(b["fold"]):
+    key = ["target_row", "fold"]
+    a_keys = set(map(tuple, a[key].to_numpy()))
+    b_keys = set(map(tuple, b[key].to_numpy()))
+    rows = {
+        "shared": len(a_keys & b_keys),
+        "left_only": len(a_keys - b_keys),
+        "right_only": len(b_keys - a_keys),
+    }
+    if (rows["left_only"] or rows["right_only"]) and not shared_rows_only:
         raise ValueError("runs do not share the same test rows and folds")
-    joined = a[["target_row", "fold", "cik", "label", "new_company"]].copy()
-    joined["left_score"] = a["logistic_score"].to_numpy()
-    joined["right_score"] = b["logistic_score"].to_numpy()
-    result = paired_bootstrap(
-        joined,
-        {left.name: "left_score", right.name: "right_score"},
-        POLICY["queue_fraction"],
-        POLICY["seed"],
-        replicates,
+    joined = (
+        a[["target_row", "fold", "cik", "label", "new_company", "logistic_score"]]
+        .rename(columns={"logistic_score": "left_score"})
+        .merge(
+            b[key + ["logistic_score"]].rename(
+                columns={"logistic_score": "right_score"}
+            ),
+            on=key,
+            how="inner",
+            validate="one_to_one",
+        )
+        .sort_values("target_row", kind="stable")
+        .reset_index(drop=True)
     )
-    result.update(left=left.name, right=right.name)
+    columns = {left.name: "left_score", right.name: "right_score"}
+    fraction, seed = POLICY["queue_fraction"], POLICY["seed"]
+    result = paired_bootstrap(joined, columns, fraction, seed, replicates)
+    eras = {}
+    for era, (first, last) in ERAS.items():
+        part = joined[joined["fold"].between(first, last)].reset_index(drop=True)
+        if part.empty:
+            eras[era] = None
+            continue
+        era_result = paired_bootstrap(part, columns, fraction, seed, replicates)
+        era_result["folds"] = sorted(int(f) for f in part["fold"].unique())
+        eras[era] = era_result
+    result.update(left=left.name, right=right.name, rows=rows, eras=eras)
     return result
