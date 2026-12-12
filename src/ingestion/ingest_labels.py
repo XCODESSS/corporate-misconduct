@@ -98,6 +98,10 @@ class FraudPeriodsIngestion:
         "fraud_end",
         "certainty_start",
         "certainty_end",
+        "aaer_no",
+        "aaer_record_time",
+        "fsf",
+        "corruption",
     ]
 
     def __init__(self) -> None:
@@ -110,6 +114,7 @@ class FraudPeriodsIngestion:
 
         self.invalid_periods = 0
         self.duplicate_periods = 0
+        self.excluded_bribery_only = 0
 
     # ============================================================
     # Loading
@@ -231,11 +236,34 @@ class FraudPeriodsIngestion:
             .astype(int)
         )
 
+        dataframe = dataframe.rename(
+            columns={"aaerNo": "aaer_no", "dateTime": "aaer_record_time"}
+        )
+
+        for column in ("fsf", "corruption"):
+            dataframe[column] = dataframe[column].fillna("").astype(str).str.strip()
+
         dataframe = dataframe[self.OUTPUT_COLUMNS]
 
         logger.info("Fraud periods prepared.")
 
         return dataframe
+
+    def exclude_out_of_scope(
+        self,
+        dataframe: pd.DataFrame,
+    ) -> pd.DataFrame:
+        """
+        Drop bribery-only releases: corruption flagged and no
+        financial-statement-fraud flag. Accounting and reporting
+        misconduct is the project's only label scope.
+        """
+
+        bribery_only = dataframe["corruption"].eq("1") & ~dataframe["fsf"].eq("1")
+
+        self.excluded_bribery_only = int(bribery_only.sum())
+
+        return dataframe.loc[~bribery_only].reset_index(drop=True)
 
     # ============================================================
     # Validation
@@ -349,6 +377,8 @@ class FraudPeriodsIngestion:
             "missing_fraud_end": int(self.missing_end),
             "invalid_periods": int(self.invalid_periods),
             "duplicate_periods": int(self.duplicate_periods),
+            "excluded_bribery_only": int(self.excluded_bribery_only),
+            "scope_rule": "exclude corruption=1 without fsf=1",
             "output_columns": self.OUTPUT_COLUMNS,
         }
 
@@ -428,6 +458,10 @@ class FraudPeriodsIngestion:
         dataframe = self.load_dataset()
 
         dataframe = self.prepare_dataset(
+            dataframe,
+        )
+
+        dataframe = self.exclude_out_of_scope(
             dataframe,
         )
 
