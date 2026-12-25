@@ -11,6 +11,10 @@ import collect_phase_b_missing_sources as c  # noqa: E402
 
 @pytest.fixture(scope="module")
 def checked():
+    if not (
+        Path(__file__).resolve().parents[1] / "reports/prospective_feasibility"
+    ).exists():
+        pytest.skip("needs the local Phase B reports, which are not in Git")
     return c.preflight()
 
 

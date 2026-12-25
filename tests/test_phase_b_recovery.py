@@ -228,6 +228,10 @@ def test_content_checks_real_parsers(tmp_path):
 
 
 def test_real_frozen_preflight_and_tamper(tmp_path):
+    if not (
+        Path(__file__).resolve().parents[1] / "reports/prospective_feasibility"
+    ).exists():
+        pytest.skip("needs the local Phase B reports, which are not in Git")
     manifest, sample = recovery.preflight()
     assert len(manifest["requests"]) == 50
     assert len(sample) == 30
