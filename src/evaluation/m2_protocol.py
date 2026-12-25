@@ -51,7 +51,7 @@ CODE_PATHS = [
     "configs/settings.py",
     POINTER,
     "docs/development_protocol.md",
-    "docs/m2_baselines.md",
+    "docs/methodology.md",
     "requirements.txt",
     "requirements-dev.txt",
 ]

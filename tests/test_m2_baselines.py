@@ -174,7 +174,7 @@ def test_scope_drift_stops_before_scorer(m2_root):
     from src.evaluation.m2_baselines import prepare_run, run_baselines
 
     run = prepare_run(m2_root, "skeleton", 1, replicates=2)
-    (m2_root / "docs/m2_baselines.md").write_text("changed")
+    (m2_root / "docs/methodology.md").write_text("changed")
 
     def forbidden(*args):
         raise AssertionError("scorer reached despite provenance drift")
@@ -337,7 +337,7 @@ def test_incompatible_skeleton_rejected(m2_root):
 
     skeleton = prepare_run(m2_root, "skeleton", 1, replicates=2)
     run_baselines(m2_root, skeleton, scorer=fake_scores)
-    (m2_root / "docs/m2_baselines.md").write_text("new frozen policy")
+    (m2_root / "docs/methodology.md").write_text("new frozen policy")
     with pytest.raises(ValueError, match="compatible"):
         prepare_run(m2_root, "full", 1, replicates=2, skeleton_run=skeleton.name)
 
