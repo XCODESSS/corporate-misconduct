@@ -12,8 +12,6 @@
 !/data/processed/.gitkeep
 !/reports/figures/
 !/reports/figures/.gitkeep
-!/reports/hypotheses/
-!/reports/hypotheses/preregistered_hypotheses.md
 !/reports/tables/
 !/reports/tables/.gitkeep
 !/demo/artifacts/
