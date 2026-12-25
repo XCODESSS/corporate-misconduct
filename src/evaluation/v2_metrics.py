@@ -38,13 +38,20 @@ def queue(scores, fraction: float, seed: int) -> tuple[np.ndarray, np.ndarray]:
     return rank, rank <= max(1, math.ceil(fraction * len(scores)))
 
 
-def score_metrics(y, scores, new_company, fraction: float, seed: int) -> dict:
+def score_metrics(
+    y, scores, new_company, fraction: float, seed: int, probabilities=None
+) -> dict:
+    """Rank by scores; Brier and ECE use probabilities (default: scores)."""
+
     from sklearn.metrics import average_precision_score, roc_auc_score
 
     y = np.asarray(y, dtype=int)
     scores = np.asarray(scores, dtype=float)
     new_company = np.asarray(new_company, dtype=bool)
-    if not (y.shape == scores.shape == new_company.shape):
+    probabilities = np.asarray(
+        scores if probabilities is None else probabilities, dtype=float
+    )
+    if not (y.shape == scores.shape == new_company.shape == probabilities.shape):
         raise ValueError("mismatched metric inputs")
     _, selected = queue(scores, fraction, seed)
     n, positives, review_n = len(y), int(y.sum()), int(selected.sum())
@@ -54,7 +61,7 @@ def score_metrics(y, scores, new_company, fraction: float, seed: int) -> dict:
     recall = hits / positives if positives else None
     precision = hits / review_n
     pr_auc = float(average_precision_score(y, scores)) if both else None
-    brier = float(np.mean((scores - y) ** 2))
+    brier = float(np.mean((probabilities - y) ** 2))
     naive = prevalence * (1 - prevalence)
     new_n = int(new_company.sum())
     return {
@@ -77,7 +84,7 @@ def score_metrics(y, scores, new_company, fraction: float, seed: int) -> dict:
         "pr_auc_lift": pr_auc / prevalence if pr_auc is not None else None,
         "brier_score": brier,
         "brier_skill_score": 1 - brier / naive if naive else None,
-        "ece": compute_ece(y, scores, n_bins=10)["ece"],
+        "ece": compute_ece(y, probabilities, n_bins=10)["ece"],
     }
 
 
@@ -93,6 +100,7 @@ def fold_metrics(
     for fold, part in predictions.groupby("fold", sort=True):
         part = part.sort_values("target_row", kind="stable")
         for model, column in score_columns.items():
+            calibrated = column.replace("_score", "_probability")
             rows.append(
                 {
                     "fold": int(fold),
@@ -103,6 +111,7 @@ def fold_metrics(
                         part["new_company"],
                         fraction,
                         seed + int(fold),
+                        part[calibrated] if calibrated in part else None,
                     ),
                 }
             )

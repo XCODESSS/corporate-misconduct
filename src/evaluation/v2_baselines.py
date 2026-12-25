@@ -16,9 +16,20 @@ from src.evaluation.v2_folds import (
     parse_filing_dates,
     serial_keep_mask,
 )
-from src.evaluation.v2_metrics import fold_metrics, paired_bootstrap, summarize
+from src.evaluation.v2_metrics import (
+    fold_metrics,
+    paired_bootstrap,
+    queue,
+    summarize,
+)
 from src.evaluation.v2_preprocess import FoldPreprocessor
-from src.evaluation.v2_protocol import COUNT_FEATURES, ERAS, POLICY, RUNS
+from src.evaluation.v2_protocol import (
+    COUNT_FEATURES,
+    DELAY_ONLY_MARGIN,
+    ERAS,
+    POLICY,
+    RUNS,
+)
 from src.utils.fingerprints import sha256_file, sha256_json
 
 OUTPUTS = (
@@ -145,6 +156,8 @@ def fit_and_score(
     Dummy = training prevalence. Logistic is fitted on the earlier
     training years, a sigmoid map is fitted on its scores for the
     later training years, and that same model scores the test fold.
+    Rankings use the model's own probability: the map's slope can be
+    negative, which would reverse them (D-016).
     """
 
     from sklearn.exceptions import ConvergenceWarning
@@ -170,14 +183,18 @@ def fit_and_score(
             mapper = mapper_factory().fit(
                 calibration_scores.reshape(-1, 1), y_train[cal_idx]
             )
-            raw = model.predict_proba(x_out)[:, 1]
-            logistic = mapper.predict_proba(raw.reshape(-1, 1))[:, 1]
+            logistic = model.predict_proba(x_out)[:, 1]
+            probability = mapper.predict_proba(logistic.reshape(-1, 1))[:, 1]
             status = "calibrated_scoring_model"
         else:
             model = model_factory().fit(x_fit, y_train)
-            logistic = model.predict_proba(x_out)[:, 1]
+            logistic = probability = model.predict_proba(x_out)[:, 1]
             status = "uncalibrated_single_class_partition"
-    return {"dummy": dummy, "logistic": logistic}, status
+    return {
+        "dummy": dummy,
+        "logistic": logistic,
+        "logistic_probability": probability,
+    }, status
 
 
 def run_manifest(
@@ -278,6 +295,9 @@ def run_baseline(
             if value.shape != (len(test),):
                 raise ValueError("score length mismatch")
             part[column] = value
+        part["logistic_probability"] = scores.get(
+            "logistic_probability", scores["logistic"]
+        )
         predictions.append(part)
 
     table = pd.concat(predictions, ignore_index=True)
@@ -310,6 +330,42 @@ def verify_complete(run_dir: Path) -> None:
             raise ValueError(f"{run_dir.name}: hash mismatch for {name}")
 
 
+def delay_only_verdict(interval: list[float]) -> str:
+    """D-015 check 1 rule on the B minus B_delay_only recall interval."""
+
+    low, high = interval
+    if high < DELAY_ONLY_MARGIN:
+        return "delay_is_enough"
+    if low > 0:
+        return "other_features_add_value"
+    return "inconclusive"
+
+
+def delay_ranking_diagnostics(predictions: pd.DataFrame) -> list[dict]:
+    """Per fold: do later filings score higher, and how many tie at the cutoff?"""
+
+    filed = parse_filing_dates(predictions["filing_date"])
+    delay = (filed - pd.to_datetime(predictions["reporting_date"])).dt.days
+    rows = []
+    for fold, part in predictions.assign(delay=delay).groupby("fold", sort=True):
+        part = part.sort_values("target_row", kind="stable")
+        scores = part["logistic_score"].to_numpy()
+        _, selected = queue(
+            scores, POLICY["queue_fraction"], POLICY["seed"] + int(fold)
+        )
+        tied = scores == scores[selected].min()
+        correlation = part["delay"].corr(part["logistic_score"], method="spearman")
+        rows.append(
+            {
+                "fold": int(fold),
+                "later_ranks_riskier": bool(correlation > 0),
+                "tied_at_cutoff_n": int(tied.sum()),
+                "tied_at_cutoff_reviewed_n": int((tied & selected).sum()),
+            }
+        )
+    return rows
+
+
 def compare_runs(
     left: Path, right: Path, replicates: int = 200, shared_rows_only: bool = False
 ) -> dict:
@@ -321,6 +377,11 @@ def compare_runs(
 
     for run_dir in (left, right):
         verify_complete(run_dir)
+    manifests = [
+        json.loads((d / "run.json").read_text(encoding="utf-8")) for d in (left, right)
+    ]
+    if manifests[0]["policy"] != manifests[1]["policy"]:
+        raise ValueError("runs were made under different contracts")
     a = pd.read_parquet(left / "predictions.parquet")
     b = pd.read_parquet(right / "predictions.parquet")
     key = ["target_row", "fold"]
@@ -360,4 +421,12 @@ def compare_runs(
         era_result["folds"] = sorted(int(f) for f in part["fold"].unique())
         eras[era] = era_result
     result.update(left=left.name, right=right.name, rows=rows, eras=eras)
+    if [m["run"] for m in manifests] == ["B_delay_only", "B"]:
+        result["d015_check_1"] = {
+            "margin": DELAY_ONLY_MARGIN,
+            "verdict": delay_only_verdict(
+                result["intervals_95"]["recall_at_5_percent"]
+            ),
+            "delay_only_folds": delay_ranking_diagnostics(a),
+        }
     return result

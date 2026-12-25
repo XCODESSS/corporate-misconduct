@@ -43,7 +43,7 @@ def test_compare_accepts_the_shared_rows_flag(monkeypatch, tmp_path):
 
 
 def test_follow_up_runs_are_accepted_by_the_cli():
-    for name in ("B_no_delay", "B_no_late"):
+    for name in ("B_no_delay", "B_no_late", "B_delay_only"):
         with pytest.raises(SystemExit) as error:
             _cli().main(["run", "--run", name])
         assert error.value.code == 2
