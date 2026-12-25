@@ -1,6 +1,6 @@
 # Corporate Misconduct Warning
 
-Research pipeline for testing whether filing language can rank corporate filings into a fixed 5% misconduct-review queue. The project is repairing a discovered temporal-validation flaw and must not be treated as a production fraud detector.
+Research pipeline for testing whether filing language can rank corporate filings into a fixed 5% misconduct-review queue. The corrected chronological baselines are complete; results remain retrospective research and must not be treated as a production fraud detector.
 
 ## Historical result — validation invalidated
 
@@ -38,7 +38,7 @@ compliance, or investment decisions. Labels arrive with substantial observed
 delay (median 1,237 days), so the frozen period has material label-maturity
 uncertainty as well as failed calibration.
 
-The LM repair now matches all 41,748 development filings exactly and is promoted for M2 through a verified input manifest. The dummy/logistic baseline workflow is implemented, with 126 passing tests and a successful no-fit preflight. Models have not been run. Follow the [M2 run guide](docs/m2_baselines.md): preflight, the 1998 skeleton, then all 21 frozen folds. The original reference data remains unchanged; historical 2019-2022 evaluation stays permanently closed. [Preparation evidence](docs/audits/2026-09-28-m2-preparation.md) separates implementation checks from pending model results.
+The LM repair matches all 41,748 development filings exactly. The user completed corrected dummy/logistic baselines across 21 folds (1998–2018). Logistic macro Recall@5% is 9.71% versus random expectation 5.03%, but macro Brier skill is negative (-0.01369) and the ranking was reversed by calibration in four folds (1999, 2014–2016). M2 is complete; no final model is selected. See [verified results](docs/experiment_log.md#2026-09-28--corrected-baselines-completed-and-reviewed), [methodology](docs/methodology.md) and the [M3 proposal](docs/roadmap/ROADMAP.md). Original reference data remains unchanged; historical 2019–2022 evaluation stays permanently closed. The static demo still presents historical evidence, not these corrected baseline results.
 
 ## Structure
 

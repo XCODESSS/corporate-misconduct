@@ -1,80 +1,112 @@
 # Corporate Misconduct Warning: forward roadmap
 
-Updated: 2026-09-28. Start with [STATE.md](STATE.md); evidence is in [FINDINGS.md](FINDINGS.md), rationale in [DECISIONS.md](DECISIONS.md).
+Updated: 2026-09-30. Start with [STATE.md](STATE.md); evidence is in [FINDINGS.md](FINDINGS.md), rationale in [DECISIONS.md](DECISIONS.md).
 
 ## Outcome and scope
 
-Give a researcher or human analyst a reproducible answer to whether filing-language features improve a fixed 5% review queue for recorded misconduct cases. A successful research release may conclude that no model is eligible; it must distinguish evidence of ranking utility from calibrated probabilities and future predictive validity.
+Develop the strongest defensible early-warning model for accounting and financial-reporting misconduct, combining filing text with point-in-time public data. The agreed operational design is company-level scores updated after annual/quarterly filings, a 12-month forecast horizon, at least 30 days of timely-warning lead, and monthly review of the highest-risk 5% of eligible companies. Existing retrospective results remain an intermediate benchmark; no performance level is promised.
 
-Core flow: development filings and documented labels -> availability-aware features -> chronological development evaluation and calibration -> reproducible ranked queue -> report of utility, uncertainty, and limitations.
+Intended flow: verified public-event chronology and historical label availability -> point-in-time features -> chronological model selection and evaluation -> company review queue -> event-level warning, workload and uncertainty reporting. Source feasibility and independent confirmation must be established before claiming prospective validity.
 
-Working assumption: the immediate goal is a credible research/portfolio release, consistent with the current README and model card. A production product would need separate scoping. No deadline, compute budget, or weekly capacity has been supplied.
+The user has superseded the portfolio-release destination with the strongest defensible prospective early-warning model, investigating both model families and features from filing text and additional point-in-time public data. There is no invented numerical performance target. Existing results remain retrospective benchmarks until reliable public-disclosure dates and a prospective protocol exist. This is research planning, not production deployment or authorization to rebuild data or fit models. No deadline, compute budget, or weekly capacity has been supplied.
 
-In scope: evaluation integrity, label semantics, corrected baselines, bounded model comparison, incremental feature research, and clear reproducible reporting. Non-goals: production fraud scoring, enforcement/investment decisions, API/dashboard expansion, broad model sweeps, Beneish M-Score, and reopening the historical 2019-2022 final test.
+In scope: prospective label semantics, public-disclosure timing, point-in-time financial and filing features, evaluation integrity, controlled model comparison, and reproducible evidence. Existing milestone contracts below remain frozen historical/retrospective references; the Wayfinder decisions must define a separate prospective contract before implementation. Non-goals: enforcement/investment decisions, API/dashboard expansion, uncontrolled model sweeps, and reopening the historical 2019-2022 final test. No particular model family or feature formula is selected by broadening the research scope.
 
-## Current results
+## Wayfinder map: strongest defensible prospective early-warning model
 
-M1 exact-filing repair completed: 41,748/41,748 CIK/accession matches, unchanged protected columns and reference hashes, and 21 passing chronological folds. The candidate has been promoted through `configs/development_input.json` for the new M2 workflow. See [repair results](../audits/2026-09-27-lm-filing-repair.md).
+Tracker identity: WF-MAP-001. Label: `wayfinder:map`. Status: open.
 
-M2 baseline implementation is prepared and all 126 tests pass. Real-data preflight passed without fitting. There are no M2 model results yet; the user will run the models. See [preparation evidence](../audits/2026-09-28-m2-preparation.md).
+### Destination
+
+An implementation-ready research design for the strongest defensible model that flags accounting and financial-reporting misconduct before it becomes publicly knowable, using filing text and point-in-time public data. Settle the label, prediction-time, horizon, evaluation, feature and model-search decisions without promising a score; building and running the design is a subsequent authorized phase.
+
+### Notes
+
+- User confirmed this destination on 2026-09-29. Retrospective recorded-case ranking remains the intermediate benchmark when public-disclosure dates cannot be established; it is not true early warning.
+- The warning definition is settled in the linked decision below: company-level scores after annual/quarterly filings, a 12-month horizon and 30-day timely-warning requirement for accounting/reporting misconduct. Other corporate-misconduct categories are outside this map. Detailed label adjudication and evaluation policy remain open.
+- Use Matt Pocock's Wayfinder, grilling, domain-modeling and research instructions. Source: https://github.com/mattpocock/skills/blob/main/skills/engineering/wayfinder/SKILL.md .
+- Local Markdown tracker: this section is the map; `WF-*` sections in DECISIONS.md are its children. Each child has status, label, parent, assignee and blocked-by metadata. A closed blocker releases its dependent; the frontier is open, unassigned children whose blockers are all closed. Display linked titles to the user, not bare IDs. Resolution comments are separate from question bodies. Claim a child before working it. Query metadata in DECISIONS.md rather than copying open tickets here.
+- No tracker configuration was found. Wayfinder's local fallback is used; `/setup-matt-pocock-skills` can configure a different tracker later. Existing roadmap/decision files are reused to preserve the consolidation convention.
+- Research agents collect primary-source documentation, not company-level outcomes, datasets or model results. Findings are saved as source notes under docs/audits and linked from resolution comments. No branch switches in the existing dirty checkout; research notes are captured locally rather than on throwaway branches.
+- Do not open the historical 2019-2022 evaluation, retrain, tune, run SHAP, acquire bulk data or rewrite frozen contracts. Models remain user-executed pending separate scope/budget approval. No requirement of perfect prediction and no fabricated performance threshold.
+
+### Decisions so far
+
+- [Establish public-disclosure timestamp sources](DECISIONS.md#wf-001--establish-public-disclosure-timestamp-sources): documented sources support a chronology in principle; reliable first-disclosure coverage requires empirical verification.
+- [Establish point-in-time financial-data feasibility](DECISIONS.md#wf-002--establish-point-in-time-financial-data-feasibility): accession-linked financial facts are plausible inputs, subject to availability, version and coverage checks.
+- [Define the warning event, prediction time and horizon](DECISIONS.md#wf-003--define-the-warning-event-prediction-time-and-horizon): user settled the warning objective, earliest verifiable public signal and company/event counting rules; prospective label/evaluation design is next.
+
+### Not yet specified
+
+Feature and architecture details depend on source feasibility and usable historical coverage. The frozen annual-report pilot's Phase B collection closed incomplete after interruption and deadline expiry: 9/30 filing indexes and 10/20 candidate event-source leads, with zero fully adjudicated events, first-public-signal dates or complete financial fact sets. [Evidence and acquisition limits](../../reports/prospective_feasibility/collection-20260930T092438Z/FEASIBILITY.md). A separately bounded source-recovery pass must resolve document access, original event lineage, chronology, fact extraction and independent review. The quarterly-source acquisition route and eligible prospective cohort still need specification. Restricting the cohort or narrowing the claim requires those evidence and label/evaluation decisions first.
+
+### Out of scope
+
+Model execution and production deployment; reopening the historical evaluation; guaranteed or perfect performance claims; treating enforcement announcement dates as automatically the first public disclosure; presenting unrecorded cases as confirmed clean negatives.
 
 ## COMPLETED — M1 exact filing repair
 
-**Goal met:** identify the LM record for every development filing by CIK/accession and retain the original feature file and reports as a reference. The steps below record the completed repair sequence.
+All 41,748 development filings match exactly by target CIK and accession. Date/form/reporting-period checks pass; 35 non-LM columns, row order and original source hashes remain unchanged. The checked candidate is promoted through `configs/development_input.json`. Daily filing-date consistency is established; historical feature vintage, intraday availability and as-of labels remain unverified. [Full repair evidence](FINDINGS.md#2026-09-28--completed-exact-lm-repair-evidence); [frozen source specification](../lm_filing_match_spec.md).
 
-**Work in order:**
+## COMPLETED — M2 corrected reference baselines
 
-1. Confirm what LM `ACC_NUM`, `CIK`, `FILING_DATE`, `FORM_TYPE` and `CPR` mean, and whether the development SEC URL contains the filing accession. Record primary-source references and actual local formats before choosing the join.
-2. Match by accession plus company identity, then validate filing date and form. Define separate handling for amendments, repeated identical source rows, conflicting source rows, missing matches and invalid identifiers. Never silently select the first source row or fall back to company/year.
-3. Check source availability at the target filing date. Distinguish daily filing dates from exact acceptance timestamps and distinguish the public filing from the later LM summary/dictionary release. Do not claim intraday or historical-vintage availability without evidence.
-4. Implement and test the matcher on synthetic fixtures, then run a development-only match report before rebuilding. Preserve every target row and report unresolved cases explicitly.
-5. Build a separate versioned development feature candidate only after identifier and matching checks pass. Keep row order, labels, dates and existing text features unchanged. Do not overwrite the current feature file or historical reports.
-6. Rerun chronology, source matching, feature quality, fingerprint and regression checks on the candidate; compare old and new coverage and feature values. Make promotion a separate explicit action after reviewing the comparison.
+The user completed the 1998 skeleton and all 21 frozen folds through 2018. Completion hashes, candidate linkage, out-of-fold filing identities, labels, queues, metrics and macro aggregates passed review without refitting. Full run: `13514a6cd4362256317b9e4d86185e6433490ce8cb2ec8080491d785bb0234ed`.
 
-**Dependencies:** the current development features, LM CSV, frozen reference hashes, verified source definitions and a focused repair plan. No model run is required.
+Logistic macro Recall@5% is 9.71% versus analytic random expectation 5.03%; AP 0.05370 and ROC-AUC 0.57361. Macro Brier skill is -0.01369, and 2015/2016 review queues recover zero positives. These are completed baseline findings, not an eligible selected model or independent future confirmation. No additional M2 run is needed. [Results and uncertainty](../experiment_log.md#2026-09-28--corrected-baselines-completed-and-reviewed); [workflow](../methodology.md#corrected-reference-baseline-workflow).
 
-**Done when:** every attached LM record has an exact, checked filing identity; unresolved rows keep missing LM values and an explicit reason; conflicting identities are not accepted; availability checks pass at the documented time resolution; the candidate and comparison report reproduce; the original inputs and reports retain their hashes. M1 stays blocked if important source or availability questions remain unresolved.
+## RETROSPECTIVE OPTION — M3 bounded candidate comparison proposal
 
-**Identifier check completed:** all 41,748 targets have one LM match by CIK plus accession, with matching filing date, form and CPR. See the [repair specification](../lm_filing_match_spec.md) for source definitions and availability limits. The separate feature candidate was rebuilt and independently checked on 2026-09-28.
+The prospective destination above supersedes this proposal as the immediate critical path. Retain M3 as a possible intermediate benchmark; do not silently apply its existing labels, 23-feature restriction or budget to the new prospective experiment.
 
-The [focused repair plan](../superpowers/plans/2026-09-27-exact-lm-filing-match-repair.md) is complete. Availability remains limited to recorded filing dates; no historical-vintage or intraday availability claim follows from promotion.
+**Status:** planning only. The completed M2 evidence supports defining this comparison; it does not authorize implementation, Optuna, fitting, GPU use, candidate selection execution or SHAP. Keep the plan here and edit existing project files; do not create another milestone document.
 
-## NOW — M2 user-run reference baselines
+**Question:** can one bounded XGBoost search improve the fixed review queue while meeting positive mean Brier skill, without changing the repaired input, years, labels or operating point to favor the result?
 
-The [M2 implementation plan](../superpowers/plans/2026-09-28-m2-baselines.md) is implemented and the [run guide](../m2_baselines.md) is ready. Promotion and preparation are complete; model execution belongs to the user.
+**Fixed comparison contract:**
 
-1. Run no-fit preflight against the promoted candidate.
-2. Run the fixed dummy/logistic skeleton on 1998 with an explicit time budget.
-3. Review its predictions, queue metrics, calibration, uncertainty and completion manifest.
-4. Run all 21 frozen folds with the compatible completed skeleton ID.
+- Pin the completed M2 full and skeleton manifests and their hashes. Verify their internal artifact integrity and baseline policy explicitly. The consolidated documentation creates a new current scope; do not require equality to the old whole-code/documentation fingerprint, and do not bypass checks on input hash, ordered features, row IDs, folds, labels, calibration rules, queues or metrics. A mismatch in these comparison fields blocks M3.
+- Load only the promoted candidate and the same 23 ordered features. Use the same 21 filing-date folds, per-fold IDs, excluded-year reasons, minimum 30 validation positives and stable original input order. Both baseline and candidate scores must align by filing ID.
+- Preserve chronological sigmoid calibration with a 20% complete-year holdout and full outer-training refit, reporting all fallbacks. Fit only within the relevant training partition. Keep the threshold at 0.50 and the per-year queue at ceil(5% of filings).
+- Keep mean average precision (reported as PR-AUC) as the search objective, distinct from eligibility/selection. A candidate must have finite complete metrics on the frozen schedule and positive macro Brier skill. Rank eligible candidates by macro Recall@5%, with macro AP as tie-breaker. Report improvement or deterioration against both M2 logistic and dummy; eligibility alone does not mean the candidate beats logistic. Do not silently add or relax a gate after seeing results.
+- Report all years, especially the already observed 2014–2016 weakness; do not drop or tune separately to those years. Include absolute Brier scores, Brier skill, ECE/MCE and queue ties. Retain macro metrics as primary, separately report pooled totals, and repeat the same 200 paired issuer-cluster draws and leave-one-year-out sensitivity for the final comparison. Intervals omit training/search instability and are exploratory.
 
-The code enforces input/code/environment fingerprints, completed-skeleton linkage, CPU/thread limits, exclusive output attempts and wall-clock termination. No training or predictive evaluation was executed during implementation. Later milestones remain contingent on the user's M2 results.
+**Proposed compute scope, not approved and not a runtime estimate:** one CPU process/thread, seed 52, no GPU, no old optimizer database. First prove a 1998 one-fold plumbing run with a 15-minute wall-clock ceiling and one frozen parameter set; do not select parameters using its score. Then allow at most 20 sequential Optuna trials or 120 minutes, whichever ends first, followed by a separately recorded 30-minute ceiling for evaluating/reporting the chosen completed trial. No automatic retry, budget extension, resumed historical study or default 200-trial search. The finalization ceiling is additional to the search ceiling and requires the same explicit budget approval. If the skeleton demonstrates that this budget is inadequate, revise this proposal before further execution.
 
-## NEXT — outcomes, not a speculative task backlog
+**Proposed initial parameter contract:** reuse the existing `_sample_parameters` ranges in `src/models/xgboost_model.py`: n_estimators 200–1200 step 50; learning_rate 0.005–0.20 log; max_depth 3–8; min_child_weight 1–20; subsample/colsample_bytree 0.60–1.00; gamma 0–10; reg_alpha 1e-8–5 log; reg_lambda 1e-8–20 log. The plumbing-only fixed set is n_estimators=200, learning_rate=0.05, max_depth=3, min_child_weight=1, subsample=1, colsample_bytree=1, gamma=0, reg_alpha=1e-8, reg_lambda=1. Use binary logistic objective, histogram tree method and explicitly pinned CPU settings. No outer-validation early stopping, threshold search or parameter changes based on M2 weak years. Freeze sampler/pruner configuration before implementation; proposed sampler is seeded TPE with no pruning so every completed trial covers the same folds.
+
+**Implementation sequence after separate authorization:**
+
+1. Inspect the legacy XGBoost input loader and persistence paths; adapt the comparison to the promoted input and fresh immutable output namespace. Do not run the legacy default entry point, which uses original data and historical optimizer conventions.
+2. Add no-fit input/policy/baseline compatibility checks and a user-owned execution boundary with explicit trial/time/device limits. Keep old run files immutable and distinguish completed, failed, timed-out and ineligible trials.
+3. Validate chronology, paired row alignment, calibration partitions, selection arithmetic, timeout termination and no-overwrite behavior with synthetic predictions and recording fakes. No estimator fits during implementation tests.
+4. Hand the user the explicit skeleton/search commands only after no-fit checks pass and the budget is approved. A timed-out or failed run is incomplete, not an eligible result. Consider only fully completed comparable trials under the frozen selection rule.
+5. Review outputs without refitting; record either `selected` or `no_eligible_candidate` with reasons in the existing experiment log, model card and state. No fitted-model or SHAP artifact if none qualifies; SHAP remains separately authorized even after selection.
+
+**Exit:** complete immutable comparison evidence and selection disposition, with input/policy hashes, per-fold predictions, calibrated/fallback states, metrics, excluded years, completed/failed trial counts and budget usage. All comparison checks must pass. No positive Brier candidate means an honest negative result; it is not permission to expand the search.
+
+**Immediate next action:** finalize the proposed budget and contract before implementation/execution. All model execution remains with the user. No M3 code or training has been started.
+
+## RETAINED RETROSPECTIVE ROADMAP — outcomes and possible reuse
+
+The following milestone sequence predates the 2026-09-29 destination change. It remains useful for the intermediate benchmark; prospective feature/model work must follow the new map's source and evaluation decisions. The old placement of financial/semantic features after release does not restrict the newly authorized research scope.
 
 | Milestone | Demonstrable result and exit gate | Depends on | Main uncertainty |
 | --- | --- | --- | --- |
-| M2: corrected reference baselines | Dummy and logistic regression run on the same frozen folds and features. Save per-fold metrics and out-of-fold predictions linked to filing IDs and hashes, plus queue size, prevalence, tie behavior, calibration, and uncertainty. Baselines reproduce without historical-test access. | M1 and explicit run approval | Whether any language signal beats a meaningful review baseline; old logistic tuning artifacts are not automatically reusable. |
-| M3: bounded candidate selection | One preregistered, budget-limited strict-time XGBoost comparison against M2; versioned outputs and selection manifest show either `selected` or `no_eligible_candidate`. Preserve positive mean Brier skill, Recall@5% priority, PR-AUC tie-breaker, and fixed threshold. No model/SHAP artifact if no candidate qualifies. | M2 and separate Optuna/candidate/GPU approval | Calibration failure, tuning optimism, compute cost; development selection is not independent confirmation. |
 | M4: targeted feature evidence | Test one hypothesis at a time on the same protocol, starting with issuer-history language changes or normalized language measures. Report ablations, fold consistency, missingness and availability, including negative results. Retain complexity only with predeclared, credible incremental evidence. | M2; M3 supplies a reference if eligible | Issuer history may be sparse; peer baselines and financial features require true point-in-time availability. |
 | M5: reproducible research release | A documented command produces development results and a review-queue export with stable IDs. Update the model card, experiment log, README and portable demo; visually separate historical invalidated results from new development evidence. Demonstrate the flow in a clean environment. | M2 and M3 disposition; M4 optional | Claims drifting beyond evidence; portability of local inputs. A negative-result release is acceptable. |
 
-Walking skeleton: use one eligible development fold with dummy and logistic baselines to prove feature loading -> chronological fit/calibration -> out-of-fold scores -> fixed 5% queue -> saved metrics and manifest. Then expand to the full frozen fold set. This workflow is implemented; its model runs have not been executed.
-
-Do not run a default 200-trial search just because the current class supplies that default. Obtain a budget and prove the skeleton first. If M3 returns no eligible candidate, publish that finding, investigate calibration/data limitations within development scope, and allow at most a newly justified, separately scoped research cycle rather than unbounded retuning.
-
 SHAP is optional, after a candidate is selected and separately approved. Interpretations describe model associations, not causes or accusations.
 
-## LATER — M6: genuinely new external confirmation
+## CONFIRMATION REQUIREMENT — M6: genuinely new external confirmation
 
 Preregister a previously unexamined future cohort, frozen model/selection policy, label-source snapshot, maturity rule, and evaluation procedure before accessing its outcomes. Establish that the cohort is genuinely untouched and labels are sufficiently mature; a later calendar year alone is insufficient. If this cannot be established, continue development-only reporting and prospective shadow collection without confirmation claims.
 
-Only after independent evidence and a separately agreed product scope consider an analyst workflow, operational monitoring, deployment, or richer embeddings/financial features. These are conditional bets, not prerequisites for a useful research release.
+Only after independent evidence and a separately agreed product scope consider an operational analyst workflow, monitoring or deployment. Richer text representations and financial features are now in scope for research under the Wayfinder map; their selection and implementation depend on source and evaluation feasibility.
 
 ## Sequence, capacity, and stop conditions
 
-Critical path: M1 source-matching repair and recheck -> M2 -> M3 result -> M5. M4 is optional and follows M2; M6 depends on untouched mature data, not simply engineering completion. One contributor cannot realize parallel calendar savings from parallel-looking work.
+Current planning path: source feasibility -> warning-event/time/horizon decision -> as-of labels and independent evaluation -> feature/model comparison design -> resource/stopping agreement. Historical benchmark path: completed M1 -> completed M2 -> optional approved M3 -> M5. M6 depends on untouched mature data, not simply engineering completion. One contributor cannot realize parallel calendar savings from parallel-looking work.
 
-M1 and M2 implementation checks have passed. Execute M2 as the user-controlled next step; keep M3-M6 contingent on its results. No completion date is set; later training estimates depend on the approved experiment and measured runtime.
+M1 and M2 are complete. M3 is a retrospective planning proposal; its budget, implementation and execution remain separately gated. The prospective effort has no approved experiment budget or completion date. Training estimates require an agreed experiment and measured runtime. Strong-model ambition does not imply unlimited compute, guaranteed accuracy or permission to keep changing the evaluation after observing results.
 
 Stop modeling on temporal or fingerprint failure; stop prospective claims on unresolved label availability; stop candidate escalation on exhausted budget or no eligible candidate. The historical 2019-2022 period stays permanently closed in every branch.
